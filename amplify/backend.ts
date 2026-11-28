@@ -14,19 +14,35 @@ const backend = defineBackend({
   householdGroupApi,
 });
 
-const { GroupMember, HouseholdGroup } = backend.data.resources.tables;
+const { GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
 
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:GetItem"],
-    resources: [GroupMember.tableArn, HouseholdGroup.tableArn],
+    resources: [GroupMember.tableArn, HouseholdGroup.tableArn, Transaction.tableArn],
   }),
 );
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:PutItem"],
+    resources: [GroupMember.tableArn, HouseholdGroup.tableArn, Transaction.tableArn],
+    conditions: {
+      StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
+    },
+  }),
+);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:ConditionCheckItem"],
     resources: [GroupMember.tableArn, HouseholdGroup.tableArn],
+  }),
+);
+backend.householdGroupApi.addEnvironment("TRANSACTION_TABLE_NAME", Transaction.tableName);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:UpdateItem"],
+    resources: [Transaction.tableArn],
     conditions: {
       StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
     },

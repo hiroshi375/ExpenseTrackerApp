@@ -1,12 +1,12 @@
 import "../config/amplifyInit";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Button, Card, Text, TextInput } from "react-native-paper";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
+import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseSplitCreate">;
 
@@ -18,6 +18,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
 
   const [rows, setRows] = useState(items);
   const [loading, setLoading] = useState(false);
+  const saving = useRef(false);
 
   const updateRow = (index: number, key: string, value: string) => {
     setRows((prev) =>
@@ -37,6 +38,8 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   };
   const selectedPaymentMethod = paymentMethod?.trim() || "現金";
   const onSaveAll = async () => {
+    if (saving.current) return;
+    saving.current = true;
     try {
       if (!rows.length) {
         Alert.alert("エラー", "登録対象の明細がありません");
@@ -44,7 +47,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
       }
 
       const invalid = rows.some(
-        (row) => !row.title?.trim() || !row.amount || Number.isNaN(row.amount),
+        (row) => !row.title?.trim() || !row.amount || !Number.isFinite(row.amount),
       );
 
       if (invalid) {
@@ -54,34 +57,38 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
 
       setLoading(true);
 
-      const currentUser = await getCurrentUser();
-
-      for (const row of rows) {
-        await client.models.Transaction.create(
-          {
-            title: row.title,
-            amount: Number(row.amount),
-            type: "expense",
-            categoryId: row.categoryId ?? "default",
-            paymentMethod: selectedPaymentMethod,
-            transactionDate: transactionDate ?? new Date().toISOString(),
-            storeName: storeName ?? "",
-            description: row.description ?? "",
-            receiptImage: receiptImagePath,
-            userId: currentUser.userId,
-          },
-          {
-            authMode: "userPool",
-          },
-        );
+      const groupId = await getCurrentHouseholdGroupId();
+      if (!groupId) {
+        Alert.alert("家計簿グループ", "家計簿グループ管理で使用するグループを選択してください。");
+        return;
       }
 
-      Alert.alert("成功", `${rows.length}件登録しました`);
+      const { data, errors } = await client.mutations.createGroupExpenseSplit(
+        {
+          groupId,
+          items: rows.map((row) => ({
+            title: row.title,
+            amount: row.amount,
+            categoryId: row.categoryId,
+            description: row.description,
+          })),
+          paymentMethod: selectedPaymentMethod,
+          transactionDate: transactionDate ?? new Date().toISOString(),
+          storeName,
+          receiptImage: receiptImagePath,
+        },
+        { authMode: "userPool" },
+      );
+      if (errors?.length || data?.length !== rows.length) {
+        throw new Error(errors?.[0]?.message ?? "一括登録の結果を確認できませんでした。");
+      }
+      Alert.alert("成功", `${data.length}件登録しました`);
       navigation.navigate("ExpenseList");
     } catch (e) {
       console.error(e);
-      Alert.alert("エラー", "一括登録に失敗しました");
+      Alert.alert("エラー", e instanceof Error ? e.message : "一括登録に失敗しました");
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };

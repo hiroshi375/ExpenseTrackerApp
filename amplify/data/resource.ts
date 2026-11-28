@@ -25,6 +25,60 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        createGroupExpense: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                title: a.string().required(),
+                amount: a.float().required(),
+                paymentMethod: a.string().required(),
+                transactionDate: a.datetime().required(),
+                storeName: a.string().required(),
+                description: a.string(),
+                receiptImage: a.string(),
+            })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        updateGroupExpense: a
+            .mutation()
+            .arguments({
+                id: a.id().required(),
+                expectedUpdatedAt: a.datetime().required(),
+                title: a.string().required(),
+                amount: a.float().required(),
+                paymentMethod: a.string().required(),
+                transactionDate: a.datetime().required(),
+                storeName: a.string().required(),
+                description: a.string(),
+                receiptImage: a.string(),
+            })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        SplitExpenseLine: a.customType({
+            title: a.string().required(),
+            amount: a.float().required(),
+            categoryId: a.id(),
+            description: a.string(),
+        }),
+
+        createGroupExpenseSplit: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                items: a.ref("SplitExpenseLine").required().array().required(),
+                paymentMethod: a.string().required(),
+                transactionDate: a.datetime().required(),
+                storeName: a.string(),
+                receiptImage: a.string(),
+            })
+            .returns(a.id().required().array().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         User: a.model({
             userId: a.id().required(),
             username: a.string().required(),
@@ -53,18 +107,25 @@ const schema = a
                 receiptImage: a.string(),
                 storeName: a.string(),
                 tags: a.string(),
-                approvalStatus: a.string(),
+                approvalStatus: a.string().authorization((allow) => [
+                    allow.authenticated().to(["read", "update"]),
+                ]),
 
                 userId: a.id().required(),
-                groupId: a.id(),
-                createdByUserId: a.string(),
+                groupId: a.id().authorization((allow) => [
+                    allow.authenticated().to(["read"]),
+                ]),
+                createdByUserId: a.string().authorization((allow) => [
+                    allow.authenticated().to(["read"]),
+                ]),
                 approvedBy: a.string(),
                 approvedAt: a.datetime(),
                 rejectedBy: a.string(),
                 rejectedAt: a.datetime(),
                 approvalComment: a.string(),
             })
-            .authorization((allow) => [allow.authenticated()]),
+            .disableOperations(["create"])
+            .authorization((allow) => [allow.authenticated().to(["read"])]),
 
         HouseholdGroup: a
             .model({

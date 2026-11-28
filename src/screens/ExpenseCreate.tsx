@@ -4,7 +4,6 @@ import type {
     NativeStackNavigationProp,
     NativeStackScreenProps,
 } from "@react-navigation/native-stack";
-import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
 import { getUrl, uploadData } from "aws-amplify/storage";
 import * as ImageManipulator from "expo-image-manipulator";
@@ -24,6 +23,7 @@ import { DatePickerModal } from "react-native-paper-dates";
 import type { Schema } from "../../amplify/data/resource";
 import { isSandbox } from "../config/amplifyConfig";
 import type { RootStackParamList } from "../navigation/RootNavigator";
+import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseCreate">;
 
@@ -59,7 +59,7 @@ export default function ExpenseCreate({ route }: Props) {
     );
     const [open, setOpen] = useState(false);
     const [paymentMenuVisible, setPaymentMenuVisible] = useState(false);
-    const [receiptImagePath, setReceiptImagePath] = useState(""); // S3に保存された画像のパス（編集時に既存データから読み込んだ画像のパスを保持するため）
+    const [loadedExpense, setLoadedExpense] = useState<{ id: string; updatedAt: string | null } | null>(null);
     const [receiptImageUrl, setReceiptImageUrl] = useState(""); // 編集時に既存データから読み込んだS3に保存された画像のURL表示用
     const [newReceiptImagePath, setNewReceiptImagePath] = useState(""); // 今回新しく選択・撮影した画像のS3パスを保持するため
     const [titleError, setTitleError] = useState("");
@@ -76,7 +76,10 @@ export default function ExpenseCreate({ route }: Props) {
         "Edy",
         "QR決済",
     ];
+    const editVersion = loadedExpense?.id === expenseId ? loadedExpense?.updatedAt : null;
+    const readOnlyExpense = !!expenseId && loadedExpense?.id === expenseId && !editVersion;
     const canSave =
+        (!expenseId || !!editVersion) &&
         title.trim() !== "" &&
         amount.trim() !== "" &&
         storeName.trim() !== "" &&
@@ -409,66 +412,74 @@ export default function ExpenseCreate({ route }: Props) {
     // -----------------------------
     const onCreate = async () => {
         try {
-            if (!validateForm()) {
+            if ((expenseId && !editVersion) || !validateForm()) {
                 return;
             }
-            const currentUser = await getCurrentUser();
-
             const amountValue = Number(amount.replace(/,/g, ""));
-            if (Number.isNaN(amountValue)) {
+            if (!Number.isFinite(amountValue)) {
                 setAmountError("金額は数値で入力してください");
                 return;
             }
 
             setLoading(true);
 
-            // 新しく選択・撮影した画像があればそれを使う
-            // なければ既存のレシート画像パスを使う
-            const savedReceiptImagePath =
+            const groupId = expenseId ? null : await getCurrentHouseholdGroupId();
+            if (!expenseId && !groupId) {
+                Alert.alert("家計簿グループ", "家計簿グループ管理で使用するグループを選択してください。");
+                return;
+            }
+
+            // 編集時に画像を変更しない場合、サーバー側で現在の参照を保持する。
+            const changedReceiptPath =
                 isSandbox && imageUri
                     ? await uploadReceiptImage(imageUri)
-                    : newReceiptImagePath || receiptImagePath;
+                    : newReceiptImagePath;
 
             // -----------------------------
             // Transaction作成(編集の場合は更新)
             // -----------------------------
-            if (expenseId) {
-                await client.models.Transaction.update(
+            if (expenseId && editVersion) {
+                const { data, errors } = await client.mutations.updateGroupExpense(
                     {
                         id: expenseId,
+                        expectedUpdatedAt: editVersion,
                         title,
                         amount: amountValue,
                         paymentMethod,
                         transactionDate: transactionDate,
                         storeName,
                         description,
-                        receiptImage: savedReceiptImagePath, // 既存のreceiptImagePathを使用
+                        receiptImage: changedReceiptPath || undefined,
                     },
                     {
                         authMode: "userPool",
                     },
                 );
-            } else {
-                await client.models.Transaction.create(
+                if (errors?.length || !data) {
+                    throw new Error("支出の更新に失敗しました。");
+                }
+            } else if (groupId) {
+                const { data, errors } = await client.mutations.createGroupExpense(
                     {
+                        groupId,
                         title,
                         amount: amountValue,
-                        type: "expense",
-                        categoryId: "default",
                         paymentMethod,
                         transactionDate: transactionDate,
                         storeName,
                         description,
-                        receiptImage: savedReceiptImagePath, // 新しく選択・撮影した画像のパスを使用
-                        userId: currentUser.userId,
+                        receiptImage: changedReceiptPath || undefined,
                     },
                     {
                         authMode: "userPool",
                     },
                 );
+                if (errors?.length || !data) {
+                    throw new Error("支出の登録に失敗しました。");
+                }
             }
 
-            Alert.alert("成功", "登録しました");
+            Alert.alert("成功", expenseId ? "更新しました" : "登録しました");
 
             navigation.reset({
                 index: 0,
@@ -476,8 +487,10 @@ export default function ExpenseCreate({ route }: Props) {
             });
         } catch (e) {
             console.error(e);
-            Alert.alert("エラー", "登録に失敗しました");
-            //Alert.alert("エラー", "登録に失敗しました");
+            Alert.alert(
+                "エラー",
+                expenseId ? "更新に失敗しました。権限を確認し、支出を開き直してください。" : "登録に失敗しました",
+            );
         } finally {
             setLoading(false);
         }
@@ -502,6 +515,11 @@ export default function ExpenseCreate({ route }: Props) {
 
                 if (!item) return;
 
+                setLoadedExpense({
+                    id: item.id,
+                    updatedAt: item.groupId && item.createdByUserId ? item.updatedAt ?? null : null,
+                });
+
                 setTitle(item.title ?? "");
                 setAmount(String(item.amount ?? ""));
                 setStoreName(item.storeName ?? "");
@@ -515,8 +533,6 @@ export default function ExpenseCreate({ route }: Props) {
                 }
 
                 if (item.receiptImage) {
-                    setReceiptImagePath(item.receiptImage);
-
                     try {
                         const imageResult = await getUrl({
                             path: item.receiptImage,
@@ -863,6 +879,7 @@ export default function ExpenseCreate({ route }: Props) {
                     <Button
                         mode="outlined"
                         onPress={pickImage}
+                        disabled={!!expenseId && !editVersion}
                         style={{
                             marginTop: 10,
                         }}
@@ -873,6 +890,7 @@ export default function ExpenseCreate({ route }: Props) {
                     <Button
                         mode="outlined"
                         onPress={takePhoto}
+                        disabled={!!expenseId && !editVersion}
                         style={{ marginTop: 10 }}
                     >
                         カメラ撮影
@@ -900,6 +918,11 @@ export default function ExpenseCreate({ route }: Props) {
                             resizeMode="contain"
                         />
                     ) : null}
+                    {readOnlyExpense && (
+                        <Text style={{ marginTop: 12 }}>
+                            グループと作成者を確認できない支出は閲覧のみ可能です。
+                        </Text>
+                    )}
                     {/* 保存ボタン */}
                     <Surface
                         elevation={4}
