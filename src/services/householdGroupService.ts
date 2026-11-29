@@ -1,5 +1,4 @@
 import "../config/amplifyInit";
-import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
 
 import type { Schema } from "../../amplify/data/resource";
@@ -35,53 +34,46 @@ export async function createHouseholdGroup({
     return groupId;
 }
 
+export async function renameHouseholdGroup(groupId: string, name: string) {
+    const { data, errors } = await client.mutations.renameHouseholdGroup({ groupId, name });
+
+    if (errors?.length || data !== groupId) {
+        throw new Error("グループ名を変更できませんでした。");
+    }
+}
+
 export type HouseholdGroupListItem = {
     groupId: string;
     name: string;
     role: "OWNER" | "ADMIN" | "APPROVER" | "MEMBER";
-    memberStatus: "ACTIVE" | "INVITED" | "SUSPENDED" | "LEFT";
+    memberStatus: "ACTIVE";
 };
 
 /**
  * 現在ログインしているユーザーが所属する
  * ACTIVEな家計簿グループを取得する
  */
-export async function listCurrentUserHouseholdGroups(): Promise<
-    HouseholdGroupListItem[]
-> {
-    const currentUser = await getCurrentUser();
-    const userId = currentUser.userId;
+export async function listHouseholdGroupsForUser(
+    userId: string,
+): Promise<HouseholdGroupListItem[]> {
+    const memberships: Schema["GroupMember"]["type"][] = [];
+    let nextToken: string | null | undefined;
 
-    // --------------------------------------------------
-    // 1. 自分のGroupMemberを取得
-    // --------------------------------------------------
-    const memberResult = await client.models.GroupMember.list({
-        filter: {
-            userId: {
-                eq: userId,
-            },
-            status: {
-                eq: "ACTIVE",
-            },
-        },
-        authMode: "userPool",
-    });
+    do {
+        const result = await client.models.GroupMember.list({
+            filter: { userId: { eq: userId }, status: { eq: "ACTIVE" } },
+            authMode: "userPool",
+            nextToken,
+        });
 
-    if (memberResult.errors?.length) {
-        console.error("[GroupMember] list error:", memberResult.errors);
+        if (result.errors?.length) {
+            throw new Error("所属グループの取得に失敗しました。");
+        }
 
-        throw new Error("所属グループの取得に失敗しました。");
-    }
+        memberships.push(...result.data);
+        nextToken = result.nextToken;
+    } while (nextToken);
 
-    const memberships = memberResult.data;
-
-    if (memberships.length === 0) {
-        return [];
-    }
-
-    // --------------------------------------------------
-    // 2. GroupMemberのgroupIdからHouseholdGroupを取得
-    // --------------------------------------------------
     const groups = await Promise.all(
         memberships.map(async (membership) => {
             const groupResult = await client.models.HouseholdGroup.get(
@@ -93,23 +85,12 @@ export async function listCurrentUserHouseholdGroups(): Promise<
                 },
             );
 
-            if (groupResult.errors?.length || !groupResult.data) {
-                console.error(
-                    "[HouseholdGroup] get error:",
-                    membership.groupId,
-                    groupResult.errors,
-                );
-
-                return null;
+            if (groupResult.errors?.length) {
+                throw new Error("家計簿グループの取得に失敗しました。");
             }
 
-            if (groupResult.data.status !== "ACTIVE") {
-                return null;
-            }
-
-            if (!membership.role || !membership.status) {
-                console.warn("[GroupMember] invalid membership:", membership);
-
+            if (groupResult.data?.status !== "ACTIVE" ||
+                membership.status !== "ACTIVE" || !membership.role) {
                 return null;
             }
 

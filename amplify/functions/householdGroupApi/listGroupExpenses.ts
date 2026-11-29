@@ -1,0 +1,54 @@
+import { BatchGetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import type { Schema } from "../../data/resource";
+import { TRANSACTION_GROUP_INDEX } from "../../data/transactionIndexes";
+import { requireActiveHouseholdMembership } from "./authorization";
+import { createAuthorizationReader } from "./authorizationReader";
+import { dynamo } from "./dynamo";
+
+export async function listGroupExpenses(
+    identity: unknown,
+    { groupId, nextId }: Schema["listGroupExpenses"]["args"],
+    issuer: string,
+    tables: { membership: string; group: string; transaction: string },
+) {
+    const reader = createAuthorizationReader(tables.membership, tables.group);
+    await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
+
+    const page = await dynamo.send(new QueryCommand({
+        TableName: tables.transaction,
+        IndexName: TRANSACTION_GROUP_INDEX,
+        KeyConditionExpression: "groupId = :groupId",
+        ExpressionAttributeValues: { ":groupId": groupId },
+        ProjectionExpression: "id",
+        ExclusiveStartKey: nextId ? { groupId, id: nextId } : undefined,
+        Limit: 50,
+    }));
+
+    const keys = (page.Items ?? []).map(({ id }) => ({ id }));
+    if (!keys.length) {
+        return { items: [], nextId: page.LastEvaluatedKey?.id as string | undefined };
+    }
+
+    // GSI の反映が遅れていても、現在の所属グループで照合してから返す。
+    const result = await dynamo.send(new BatchGetCommand({
+        RequestItems: {
+            [tables.transaction]: {
+                Keys: keys,
+                ConsistentRead: true,
+                ProjectionExpression: "id, groupId, #type, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description",
+                ExpressionAttributeNames: { "#type": "type" },
+            },
+        },
+    }));
+    if (result.UnprocessedKeys?.[tables.transaction]?.Keys?.length) {
+        throw new Error("Expense list is temporarily unavailable. Retry the page.");
+    }
+
+    await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
+    const items = (result.Responses?.[tables.transaction] ?? [])
+        .filter((item) => item.groupId === groupId && item.type === "expense")
+        .map(({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description }) =>
+            ({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description }),
+        );
+    return { items, nextId: page.LastEvaluatedKey?.id as string | undefined };
+}

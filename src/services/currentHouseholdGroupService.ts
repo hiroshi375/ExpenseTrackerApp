@@ -1,36 +1,61 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getCurrentUser } from "aws-amplify/auth";
 
-const CURRENT_HOUSEHOLD_GROUP_ID_KEY =
-    "expense-tracker-current-household-group-id";
+import { listHouseholdGroupsForUser } from "./householdGroupService";
 
-/**
- * 現在使用中の家計簿グループIDを取得
- */
+const KEY_PREFIX = "expense-tracker-current-household-group-id:";
+let pendingSelection: Promise<unknown> = Promise.resolve();
+
+function resolveSelection(requestedGroupId?: string) {
+    // 同時に復元・切り替えが走っても、古い確認結果で選択を上書きしない。
+    const currentUser = getCurrentUser();
+    const result = Promise.all([pendingSelection, currentUser]).then(async ([, { userId }]) => {
+        if ((await getCurrentUser()).userId !== userId) {
+            throw new Error("利用者が切り替わりました。");
+        }
+        const key = KEY_PREFIX + userId;
+        const [savedGroupId, groups] = await Promise.all([
+            AsyncStorage.getItem(key),
+            listHouseholdGroupsForUser(userId),
+        ]);
+
+        if ((await getCurrentUser()).userId !== userId) {
+            throw new Error("利用者が切り替わりました。");
+        }
+
+        let currentGroupId = savedGroupId;
+        const selectionWasInvalid = savedGroupId !== null &&
+            !groups.some((group) => group.groupId === savedGroupId);
+
+        if (selectionWasInvalid) {
+            await AsyncStorage.removeItem(key);
+            currentGroupId = null;
+        }
+
+        if (requestedGroupId !== undefined &&
+            groups.some((group) => group.groupId === requestedGroupId)) {
+            await AsyncStorage.setItem(key, requestedGroupId);
+            currentGroupId = requestedGroupId;
+        }
+
+        if ((await getCurrentUser()).userId !== userId) {
+            throw new Error("利用者が切り替わりました。");
+        }
+
+        return { groups, currentGroupId };
+    });
+    pendingSelection = Promise.all([pendingSelection, result.catch(() => undefined)]);
+    return result;
+}
+
+export function loadCurrentHouseholdGroupSelection() {
+    return resolveSelection();
+}
+
 export async function getCurrentHouseholdGroupId(): Promise<string | null> {
-    try {
-        return await AsyncStorage.getItem(CURRENT_HOUSEHOLD_GROUP_ID_KEY);
-    } catch (error) {
-        console.error("[CurrentHouseholdGroup] get error:", error);
-        return null;
-    }
+    return (await loadCurrentHouseholdGroupSelection()).currentGroupId;
 }
 
-/**
- * 現在使用する家計簿グループIDを保存
- */
-export async function setCurrentHouseholdGroupId(
-    groupId: string,
-): Promise<void> {
-    if (!groupId) {
-        throw new Error("groupIdが指定されていません。");
-    }
-
-    await AsyncStorage.setItem(CURRENT_HOUSEHOLD_GROUP_ID_KEY, groupId);
-}
-
-/**
- * 現在使用中の家計簿グループIDを削除
- */
-export async function clearCurrentHouseholdGroupId(): Promise<void> {
-    await AsyncStorage.removeItem(CURRENT_HOUSEHOLD_GROUP_ID_KEY);
+export function setCurrentHouseholdGroupId(groupId: string) {
+    return resolveSelection(groupId);
 }

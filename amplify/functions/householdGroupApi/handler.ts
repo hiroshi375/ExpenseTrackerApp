@@ -6,12 +6,26 @@ import { createGroupExpense } from "./createGroupExpense";
 import { updateGroupExpense } from "./updateGroupExpense";
 import { createGroupExpenseSplit } from "./createGroupExpenseSplit";
 
+import { listGroupExpenses } from "./listGroupExpenses";
+import { renameHouseholdGroup } from "./renameHouseholdGroup";
+import { getGroupExpense } from "./getGroupExpense";
+import { reviewGroupExpense } from "./reviewGroupExpense";
+
+type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
+type ReviewExpenseEvent = Parameters<Schema["reviewGroupExpense"]["functionHandler"]>[0];
+
+type ListExpenseEvent = Parameters<Schema["listGroupExpenses"]["functionHandler"]>[0];
+type RenameGroupEvent = Parameters<Schema["renameHouseholdGroup"]["functionHandler"]>[0];
 type AccessEvent = Parameters<Schema["checkHouseholdGroupAccess"]["functionHandler"]>[0];
 type CreateEvent = Parameters<Schema["createHouseholdGroupWithOwner"]["functionHandler"]>[0];
 type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandler"]>[0];
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
+    | (Pick<ReviewExpenseEvent, "identity" | "arguments"> & { fieldName: "reviewGroupExpense" })
+    | (Pick<ListExpenseEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenses" })
+    | (Pick<RenameGroupEvent, "identity" | "arguments"> & { fieldName: "renameHouseholdGroup" })
     | (Pick<AccessEvent, "identity" | "arguments"> & { fieldName: "checkHouseholdGroupAccess" })
     | (Pick<CreateEvent, "identity" | "arguments"> & { fieldName: "createHouseholdGroupWithOwner" })
     | (Pick<CreateExpenseEvent, "identity" | "arguments"> & { fieldName: "createGroupExpense" })
@@ -25,6 +39,13 @@ export const handler = async (event: ResolverEvent) => {
         throw new Error("Household group authorization is not configured.");
     }
 
+    if (event.fieldName === "renameHouseholdGroup") {
+        return renameHouseholdGroup(event.identity, event.arguments, COGNITO_ISSUER, {
+            membership: GROUP_MEMBER_TABLE_NAME,
+            group: HOUSEHOLD_GROUP_TABLE_NAME,
+        });
+    }
+
     if (event.fieldName === "createHouseholdGroupWithOwner") {
         return createHouseholdGroup(
             event.identity,
@@ -36,6 +57,9 @@ export const handler = async (event: ResolverEvent) => {
     }
 
     if (
+        event.fieldName === "getGroupExpense" ||
+        event.fieldName === "reviewGroupExpense" ||
+        event.fieldName === "listGroupExpenses" ||
         event.fieldName === "createGroupExpense" ||
         event.fieldName === "updateGroupExpense" ||
         event.fieldName === "createGroupExpenseSplit"
@@ -49,6 +73,15 @@ export const handler = async (event: ResolverEvent) => {
             group: HOUSEHOLD_GROUP_TABLE_NAME,
             transaction,
         };
+        if (event.fieldName === "getGroupExpense") {
+            return getGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
+        if (event.fieldName === "reviewGroupExpense") {
+            return reviewGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
+        if (event.fieldName === "listGroupExpenses") {
+            return listGroupExpenses(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
         if (event.fieldName === "createGroupExpense") {
             return createGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
         }

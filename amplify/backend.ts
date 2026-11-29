@@ -3,6 +3,7 @@ import { defineBackend } from "@aws-amplify/backend";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
+import { TRANSACTION_GROUP_INDEX } from "./data/transactionIndexes";
 import { householdGroupApi } from "./functions/householdGroupApi/resource";
 import { receiptRecognition } from "./functions/receiptRecognition/resource";
 import { storage } from "./storage/resource";
@@ -38,11 +39,23 @@ householdGroupLambda.addToRolePolicy(
     resources: [GroupMember.tableArn, HouseholdGroup.tableArn],
   }),
 );
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:Query"],
+    resources: [`${Transaction.tableArn}/index/${TRANSACTION_GROUP_INDEX}`],
+  }),
+);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:BatchGetItem"],
+    resources: [Transaction.tableArn],
+  }),
+);
 backend.householdGroupApi.addEnvironment("TRANSACTION_TABLE_NAME", Transaction.tableName);
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:UpdateItem"],
-    resources: [Transaction.tableArn],
+    resources: [Transaction.tableArn, HouseholdGroup.tableArn],
     conditions: {
       StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
     },

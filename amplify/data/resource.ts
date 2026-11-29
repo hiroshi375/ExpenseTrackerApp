@@ -1,6 +1,8 @@
 import { a, defineData, type ClientSchema } from "@aws-amplify/backend";
 import { householdGroupApi } from "../functions/householdGroupApi/resource";
 
+import { TRANSACTION_GROUP_INDEX } from "./transactionIndexes";
+
 const schema = a
     .schema({
         HouseholdGroupAccess: a.customType({
@@ -12,6 +14,64 @@ const schema = a
             .query()
             .arguments({ groupId: a.id().required() })
             .returns(a.ref("HouseholdGroupAccess").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        GroupExpenseListItem: a.customType({
+            id: a.id().required(),
+            userId: a.id().required(),
+            title: a.string().required(),
+            amount: a.float().required(),
+            paymentMethod: a.string().required(),
+            transactionDate: a.datetime().required(),
+            storeName: a.string(),
+            receiptImage: a.string(),
+            approvalStatus: a.string(),
+            description: a.string(),
+        }),
+
+        GroupExpenseListPage: a.customType({
+            items: a.ref("GroupExpenseListItem").required().array().required(),
+            nextId: a.id(),
+        }),
+
+        listGroupExpenses: a
+            .query()
+            .arguments({ groupId: a.id().required(), nextId: a.id() })
+            .returns(a.ref("GroupExpenseListPage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        GroupExpenseDetail: a.customType({
+            id: a.id().required(),
+            title: a.string().required(),
+            amount: a.float().required(),
+            paymentMethod: a.string().required(),
+            transactionDate: a.datetime().required(),
+            storeName: a.string(),
+            description: a.string(),
+            receiptImage: a.string(),
+            editVersion: a.datetime(),
+        }),
+
+        getGroupExpense: a
+            .query()
+            .arguments({ id: a.id().required() })
+            .returns(a.ref("GroupExpenseDetail").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        reviewGroupExpense: a
+            .mutation()
+            .arguments({ id: a.id().required(), decision: a.string().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        renameHouseholdGroup: a
+            .mutation()
+            .arguments({ groupId: a.id().required(), name: a.string().required() })
+            .returns(a.id().required())
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
@@ -107,24 +167,21 @@ const schema = a
                 receiptImage: a.string(),
                 storeName: a.string(),
                 tags: a.string(),
-                approvalStatus: a.string().authorization((allow) => [
-                    allow.authenticated().to(["read", "update"]),
-                ]),
+                approvalStatus: a.string(),
 
                 userId: a.id().required(),
-                groupId: a.id().authorization((allow) => [
-                    allow.authenticated().to(["read"]),
-                ]),
-                createdByUserId: a.string().authorization((allow) => [
-                    allow.authenticated().to(["read"]),
-                ]),
+                groupId: a.id(),
+                createdByUserId: a.string(),
                 approvedBy: a.string(),
                 approvedAt: a.datetime(),
                 rejectedBy: a.string(),
                 rejectedAt: a.datetime(),
                 approvalComment: a.string(),
             })
-            .disableOperations(["create"])
+            .disableOperations(["queries", "mutations", "subscriptions"])
+            .secondaryIndexes((index) => [
+                index("groupId").name(TRANSACTION_GROUP_INDEX).queryField(null).projection("KEYS_ONLY"),
+            ])
             .authorization((allow) => [allow.authenticated().to(["read"])]),
 
         HouseholdGroup: a

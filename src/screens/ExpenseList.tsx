@@ -4,7 +4,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getCurrentUser, signOut } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
     Alert,
     FlatList,
@@ -13,9 +13,11 @@ import {
     View,
 } from "react-native";
 import { Button, Card, FAB, Surface, Text } from "react-native-paper";
+import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
-import { clearCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
+
+import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
 const client = generateClient<Schema>();
 
@@ -26,7 +28,6 @@ const handleSignOut = async () => {
         // 保存済みのNavigation状態を削除
         // これをしないと、次回ログイン時に前回のExpenseCreateなどへ復元される可能性がある
         await AsyncStorage.removeItem(NAVIGATION_STATE_KEY);
-        await clearCurrentHouseholdGroupId();
         await signOut();
     } catch (e) {
         console.error(e);
@@ -51,105 +52,49 @@ const formatApprovalStatus = (status: string | null | undefined) => {
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseList">;
 
 export default function ExpenseList({ navigation }: Props) {
-    const [expenses, setExpenses] = useState<any[]>([]);
+    type ExpenseRow = Schema["GroupExpenseListItem"]["type"] & { userName: string };
+    const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
     const [refreshing, setRefreshing] = useState(false);
+    const [groupName, setGroupName] = useState<string | null>(null);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [canApprove, setCanApprove] = useState(false);
+    const requestId = useRef(0);
 
-    // -----------------------------
-    // データ取得
-    // -----------------------------
-    const fetchExpenses = async () => {
-        try {
-            // -----------------------------
-            // Transaction一覧取得
-            // -----------------------------
-            const result = await client.models.Transaction.list({
-                authMode: "userPool",
-            });
-            console.log("Transactions:", JSON.stringify(result.data, null, 2));
-            // -----------------------------
-            // User一覧取得
-            // -----------------------------
-            const users = await client.models.User.list({
-                authMode: "userPool",
-            });
-            // ★追加
-            console.log("Users:", JSON.stringify(users.data, null, 2));
-            // -----------------------------
-            // userId → username 変換Map
-            // -----------------------------
-            const userMap = new Map();
-
-            users.data.forEach((u) => {
-                console.log("MAP:", u.userId, u.username);
-                userMap.set(u.userId, u.username);
-            });
-            // -----------------------------
-            // Transactionへ username追加
-            // -----------------------------
-            const formatted = result.data.map((item) => {
-                //console.log("MATCH:", item.userId, userMap.get(item.userId));
-                return {
-                    ...item,
-
-                    userName: userMap.get(item.userId) ?? "不明",
-                };
-            });
-
-            const sorted = formatted.sort((a, b) => {
-                return (
-                    new Date(b.transactionDate).getTime() -
-                    new Date(a.transactionDate).getTime()
-                );
-            });
-            // -----------------------------
-            // State更新
-            // -----------------------------
-            setExpenses(sorted);
-        } catch (e) {
-            console.error(e);
-        }
-    };
-
-    // -----------------------------
-    // 承認権限の有無を確認
-    // -----------------------------
-    const fetchCurrentUserRole = async () => {
-        try {
-            const currentUser = await getCurrentUser();
-
-            const result = await client.models.User.list({
-                filter: {
-                    userId: {
-                        eq: currentUser.userId,
-                    },
-                },
-                authMode: "userPool",
-            });
-
-            const user = result.data[0];
-
-            setCanApprove(user?.role === "approver" || user?.role === "admin");
-        } catch (e) {
-            console.error(e);
-            setCanApprove(false);
-        }
-    };
-    useEffect(() => {
-        fetchExpenses();
-        fetchCurrentUserRole();
-    }, []);
-
-    // -----------------------------
-    // Pull To Refresh
-    // -----------------------------
-    const onRefresh = async () => {
+    const fetchExpenses = useCallback(async () => {
+        const request = ++requestId.current;
+        setExpenses([]);
+        setGroupName(null);
+        setCanApprove(false);
+        setLoadFailed(false);
         setRefreshing(true);
 
-        await fetchExpenses();
-
-        setRefreshing(false);
-    };
+        try {
+            const { userId } = await getCurrentUser();
+            const { group, items } = await listSelectedGroupExpenses();
+            const users = items.length
+                ? await client.models.User.list({ authMode: "userPool" })
+                : null;
+            const userNames = new Map(users?.data.map((user) => [user.userId, user.username]));
+            const currentUser = await getCurrentUser();
+            if (request === requestId.current && userId === currentUser.userId) {
+                setGroupName(group?.name ?? null);
+                setCanApprove(group !== null && canReviewGroupExpenses(group.role));
+                setExpenses(items.map((item) => ({
+                    ...item,
+                    userName: userNames.get(item.userId) ?? "不明",
+                })));
+            }
+        } catch (error) {
+            console.error("[ExpenseList] load error:", error);
+            if (request === requestId.current) {
+                setLoadFailed(true);
+            }
+        } finally {
+            if (request === requestId.current) {
+                setRefreshing(false);
+            }
+        }
+    }, []);
 
     // -----------------------------
     // 金額フォーマット
@@ -181,8 +126,14 @@ export default function ExpenseList({ navigation }: Props) {
     // -----------------------------
     useFocusEffect(
         useCallback(() => {
-            fetchExpenses();
-        }, []),
+            void fetchExpenses();
+            return () => {
+                requestId.current += 1;
+                setExpenses([]);
+                setGroupName(null);
+                setCanApprove(false);
+            };
+        }, [fetchExpenses]),
     );
 
     // -----------------------------
@@ -219,21 +170,33 @@ export default function ExpenseList({ navigation }: Props) {
 
     return (
         <View style={{ flex: 1 }}>
+            {groupName !== null && (
+                <Text variant="titleMedium" style={{ margin: 10 }}>{groupName}</Text>
+            )}
             <FlatList
+                ListEmptyComponent={refreshing ? null : (
+                    <View style={{ margin: 10 }}>
+                        <Text>{loadFailed
+                            ? "支出一覧を取得できませんでした。"
+                            : groupName === null
+                                ? "家計簿グループ管理で使用するグループを選択してください。"
+                                : "このグループに支出はありません。"}</Text>
+                        {loadFailed && <Button onPress={fetchExpenses}>再試行</Button>}
+                    </View>
+                )}
                 style={{ flex: 1 }}
                 data={expenses}
                 keyExtractor={(item) => item.id}
                 refreshControl={
                     <RefreshControl
                         refreshing={refreshing}
-                        onRefresh={onRefresh}
+                        onRefresh={fetchExpenses}
                     />
                 }
                 renderItem={({ item }) => (
                     <Card
                         mode="elevated"
                         onPress={() => {
-                            console.log("CARD PRESS");
                             navigation.navigate("ExpenseCreate", {
                                 expenseId: item.id,
                             });

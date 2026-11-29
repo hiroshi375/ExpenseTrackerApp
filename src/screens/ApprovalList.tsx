@@ -2,7 +2,7 @@ import "../config/amplifyInit";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { generateClient } from "aws-amplify/data";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -11,85 +11,60 @@ import {
   View,
 } from "react-native";
 import { Button, Card, Text } from "react-native-paper";
+import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
+
+import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
 const client = generateClient<Schema>();
 
 type Props = NativeStackScreenProps<RootStackParamList, "ApprovalList">;
 
 export default function ApprovalList({ navigation }: Props) {
-  const [items, setItems] = useState<Schema["Transaction"]["type"][]>([]);
+  const [items, setItems] = useState<Schema["GroupExpenseListItem"]["type"][]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const requestId = useRef(0);
 
-  const fetchPendingExpenses = async () => {
-    try {
-      const result = await client.models.Transaction.list({
-        authMode: "userPool",
-      });
-
-      const pendingItems = result.data.filter(
-        (item) => !item.approvalStatus || item.approvalStatus === "pending",
-      );
-
-      const sorted = pendingItems.sort((a, b) => {
-        return (
-          new Date(b.transactionDate).getTime() -
-          new Date(a.transactionDate).getTime()
-        );
-      });
-
-      setItems(sorted);
-    } catch (e) {
-      console.error(e);
-      Alert.alert("エラー", "承認対象の取得に失敗しました");
-    }
-  };
-
-  const onRefresh = async () => {
+  const fetchPendingExpenses = useCallback(async () => {
+    const request = ++requestId.current;
+    setItems([]);
     setRefreshing(true);
+    try {
+      const { group, items: expenses } = await listSelectedGroupExpenses();
+      if (request === requestId.current && group && canReviewGroupExpenses(group.role)) {
+        setItems(expenses.filter(
+          (item) => !item.approvalStatus || item.approvalStatus === "pending",
+        ));
+      }
+    } catch (error) {
+      console.error(error);
+      if (request === requestId.current) {
+        Alert.alert("エラー", "承認対象の取得に失敗しました");
+      }
+    } finally {
+      if (request === requestId.current) {
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  const reviewExpense = async (id: string, decision: "approved" | "rejected") => {
+    try {
+      const { data, errors } = await client.mutations.reviewGroupExpense(
+        { id, decision },
+        { authMode: "userPool" },
+      );
+      if (errors?.length || data !== id) {
+        throw new Error("支出の承認状態を変更できませんでした。");
+      }
+
+      Alert.alert("完了", decision === "approved" ? "承認しました" : "却下しました");
+    } catch (error) {
+      console.error("[ApprovalList] review error:", error);
+      Alert.alert("エラー", "支出の承認状態を変更できませんでした。");
+    }
     await fetchPendingExpenses();
-    setRefreshing(false);
-  };
-
-  const approveExpense = async (id: string) => {
-    try {
-      await client.models.Transaction.update(
-        {
-          id,
-          approvalStatus: "approved",
-        },
-        {
-          authMode: "userPool",
-        },
-      );
-
-      Alert.alert("完了", "承認しました");
-      await fetchPendingExpenses();
-    } catch (e) {
-      console.error(e);
-      Alert.alert("エラー", "承認に失敗しました");
-    }
-  };
-
-  const rejectExpense = async (id: string) => {
-    try {
-      await client.models.Transaction.update(
-        {
-          id,
-          approvalStatus: "rejected",
-        },
-        {
-          authMode: "userPool",
-        },
-      );
-
-      Alert.alert("完了", "却下しました");
-      await fetchPendingExpenses();
-    } catch (e) {
-      console.error(e);
-      Alert.alert("エラー", "却下に失敗しました");
-    }
   };
 
   const formatAmount = (amount: number) => {
@@ -111,8 +86,12 @@ export default function ApprovalList({ navigation }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      fetchPendingExpenses();
-    }, []),
+      void fetchPendingExpenses();
+      return () => {
+        requestId.current += 1;
+        setItems([]);
+      };
+    }, [fetchPendingExpenses]),
   );
 
   return (
@@ -121,7 +100,7 @@ export default function ApprovalList({ navigation }: Props) {
         data={items}
         keyExtractor={(item) => item.id}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          <RefreshControl refreshing={refreshing} onRefresh={fetchPendingExpenses} />
         }
         contentContainerStyle={{
           padding: 16,
@@ -169,7 +148,7 @@ export default function ApprovalList({ navigation }: Props) {
               <View style={styles.buttonRow}>
                 <Button
                   mode="contained"
-                  onPress={() => approveExpense(item.id)}
+                  onPress={() => reviewExpense(item.id, "approved")}
                   buttonColor="#4f6f5f"
                   textColor="#ffffff"
                   style={styles.button}
@@ -179,7 +158,7 @@ export default function ApprovalList({ navigation }: Props) {
 
                 <Button
                   mode="contained"
-                  onPress={() => rejectExpense(item.id)}
+                  onPress={() => reviewExpense(item.id, "rejected")}
                   buttonColor="#6f5f5f"
                   textColor="#ffffff"
                   style={styles.button}

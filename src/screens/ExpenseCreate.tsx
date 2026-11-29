@@ -4,6 +4,7 @@ import type {
     NativeStackNavigationProp,
     NativeStackScreenProps,
 } from "@react-navigation/native-stack";
+import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
 import { getUrl, uploadData } from "aws-amplify/storage";
 import * as ImageManipulator from "expo-image-manipulator";
@@ -34,7 +35,12 @@ const RECEIPT_RECOGNITION_API_URL =
 const canUseReceiptRecognition =
     !isSandbox && RECEIPT_RECOGNITION_API_URL !== "";
 
-export default function ExpenseCreate({ route }: Props) {
+export default function ExpenseCreate(props: Props) {
+    const expenseId = props.route.params?.expenseId;
+    return <ExpenseForm key={expenseId ? `expense:${expenseId}` : "new-expense"} {...props} />;
+}
+
+function ExpenseForm({ route }: Props) {
     const navigation =
         useNavigation<
             NativeStackNavigationProp<RootStackParamList, "ExpenseCreate">
@@ -59,7 +65,9 @@ export default function ExpenseCreate({ route }: Props) {
     );
     const [open, setOpen] = useState(false);
     const [paymentMenuVisible, setPaymentMenuVisible] = useState(false);
-    const [loadedExpense, setLoadedExpense] = useState<{ id: string; updatedAt: string | null } | null>(null);
+    const [loadedExpense, setLoadedExpense] = useState<Schema["GroupExpenseDetail"]["type"] | null>(null);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [receiptImageUrl, setReceiptImageUrl] = useState(""); // 編集時に既存データから読み込んだS3に保存された画像のURL表示用
     const [newReceiptImagePath, setNewReceiptImagePath] = useState(""); // 今回新しく選択・撮影した画像のS3パスを保持するため
     const [titleError, setTitleError] = useState("");
@@ -76,8 +84,8 @@ export default function ExpenseCreate({ route }: Props) {
         "Edy",
         "QR決済",
     ];
-    const editVersion = loadedExpense?.id === expenseId ? loadedExpense?.updatedAt : null;
-    const readOnlyExpense = !!expenseId && loadedExpense?.id === expenseId && !editVersion;
+    const editVersion = loadedExpense?.editVersion;
+    const readOnlyExpense = !!expenseId && !editVersion;
     const canSave =
         (!expenseId || !!editVersion) &&
         title.trim() !== "" &&
@@ -89,6 +97,7 @@ export default function ExpenseCreate({ route }: Props) {
     );
     const [readModeMenuVisible, setReadModeMenuVisible] = useState(false);
     const processingImageRef = useRef(false);
+    const canRestoreImage = !readOnlyExpense;
     // ここで日付と時刻を結合してISO 8601形式に変換している
     const formatDateTime = (value: string) => {
         const d = new Date(value);
@@ -496,66 +505,59 @@ export default function ExpenseCreate({ route }: Props) {
         }
     };
 
-    // ←ここに追加
     useEffect(() => {
-        // -----------------------------
-        // 編集モードの場合、既存データをロード
-        // -----------------------------
+        if (!expenseId) return;
+
+        let active = true;
         const loadExpense = async () => {
-            if (!expenseId) return;
             try {
-                const result = await client.models.Transaction.get(
+                const { userId } = await getCurrentUser();
+                const { data: item, errors } = await client.queries.getGroupExpense(
                     { id: expenseId },
-                    {
-                        authMode: "userPool",
-                    },
+                    { authMode: "userPool" },
                 );
 
-                const item = result.data;
-
-                if (!item) return;
-
-                setLoadedExpense({
-                    id: item.id,
-                    updatedAt: item.groupId && item.createdByUserId ? item.updatedAt ?? null : null,
-                });
-
-                setTitle(item.title ?? "");
-                setAmount(String(item.amount ?? ""));
-                setStoreName(item.storeName ?? "");
-                setPaymentMethod(item.paymentMethod ?? "現金");
-                setDescription(item.description ?? "");
-
-                if (item.transactionDate) {
-                    setTransactionDate(
-                        new Date(item.transactionDate).toISOString(),
-                    );
+                if (errors?.length || !item || item.id !== expenseId ||
+                    userId !== (await getCurrentUser()).userId) {
+                    throw new Error("支出を表示できませんでした。");
                 }
+                if (!active) return;
+
+                setTitle(item.title);
+                setAmount(String(item.amount));
+                setStoreName(item.storeName ?? "");
+                setPaymentMethod(item.paymentMethod);
+                setDescription(item.description ?? "");
+                setTransactionDate(new Date(item.transactionDate).toISOString());
+                setLoadedExpense(item);
 
                 if (item.receiptImage) {
                     try {
-                        const imageResult = await getUrl({
-                            path: item.receiptImage,
-                        });
-
-                        setReceiptImageUrl(imageResult.url.toString());
-                    } catch (e) {
-                        console.error("getUrl error:", e);
+                        const imageResult = await getUrl({ path: item.receiptImage });
+                        if (userId === (await getCurrentUser()).userId && active) {
+                            setReceiptImageUrl(imageResult.url.toString());
+                        }
+                    } catch (error) {
+                        console.error("[ExpenseCreate] receipt load error:", error);
                     }
                 }
-            } catch (e) {
-                console.error(e);
+            } catch (error) {
+                console.error("[ExpenseCreate] expense load error:", error);
+                if (active) setLoadFailed(true);
             }
         };
 
-        loadExpense();
-    }, [expenseId]);
+        void loadExpense();
+        return () => {
+            active = false;
+        };
+    }, [expenseId, loadAttempt]);
 
     // -----------------------------
     // expo-camera で撮影した画像を受け取り、OCR処理へ流す
     // -----------------------------
     useEffect(() => {
-        if (!capturedImageUri) {
+        if (!capturedImageUri || readOnlyExpense) {
             return;
         }
 
@@ -597,14 +599,15 @@ export default function ExpenseCreate({ route }: Props) {
 
         // capturedImageUri が変わった時だけ処理する
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [capturedImageUri]);
+    }, [capturedImageUri, readOnlyExpense]);
 
     // -----------------------------
     // Androidでカメラ撮影中にActivityが破棄された場合の復元処理
     // -----------------------------
     useEffect(() => {
-        let active = true;
+        if (!canRestoreImage) return;
 
+        let active = true;
         const restorePendingImagePickerResult = async () => {
             try {
                 const pendingResult = await ImagePicker.getPendingResultAsync();
@@ -635,9 +638,25 @@ export default function ExpenseCreate({ route }: Props) {
             active = false;
         };
 
-        // 初回マウント時だけ実行したいため依存配列は空
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [canRestoreImage]);
+
+    if (expenseId && !loadedExpense) {
+        return (
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}>
+                {loadFailed ? (
+                    <>
+                        <Text>支出を表示できませんでした。</Text>
+                        <Button onPress={() => {
+                            setLoadFailed(false);
+                            setLoadAttempt((attempt) => attempt + 1);
+                        }}>再試行</Button>
+                        <Button onPress={() => navigation.goBack()}>戻る</Button>
+                    </>
+                ) : <ActivityIndicator accessibilityLabel="支出を読み込み中" />}
+            </View>
+        );
+    }
 
     return (
         <ScrollView
@@ -669,6 +688,7 @@ export default function ExpenseCreate({ route }: Props) {
 
                     <TextInput
                         label="件名"
+                        editable={!readOnlyExpense}
                         value={title}
                         onChangeText={(text) => {
                             setTitle(text);
@@ -688,6 +708,7 @@ export default function ExpenseCreate({ route }: Props) {
 
                     <TextInput
                         label="金額"
+                        editable={!readOnlyExpense}
                         value={amount}
                         onChangeText={(text) => {
                             setAmount(text);
@@ -708,6 +729,7 @@ export default function ExpenseCreate({ route }: Props) {
 
                     <TextInput
                         label="店舗名"
+                        editable={!readOnlyExpense}
                         value={storeName}
                         onChangeText={(text) => {
                             setStoreName(text);
@@ -732,6 +754,7 @@ export default function ExpenseCreate({ route }: Props) {
                             <Button
                                 mode="outlined"
                                 onPress={() => setPaymentMenuVisible(true)}
+                                disabled={readOnlyExpense}
                                 style={{ marginTop: 10, marginBottom: 12 }}
                             >
                                 支払方法：{paymentMethod || "未選択"}
@@ -762,6 +785,7 @@ export default function ExpenseCreate({ route }: Props) {
                             <Button
                                 mode="outlined"
                                 onPress={() => setReadModeMenuVisible(true)}
+                                disabled={readOnlyExpense}
                                 style={{ marginTop: 10 }}
                             >
                                 読み込み方法：
@@ -797,6 +821,7 @@ export default function ExpenseCreate({ route }: Props) {
                         <Button
                             mode="outlined"
                             onPress={() => setOpen(true)}
+                            disabled={readOnlyExpense}
                             style={{
                                 marginTop: 10,
                                 flex: 1.4,
@@ -808,6 +833,7 @@ export default function ExpenseCreate({ route }: Props) {
                         </Button>
                         <TextInput
                             label="利用時刻 HH:mm"
+                            editable={!readOnlyExpense}
                             value={formatTime(transactionDate)}
                             onChangeText={(text) => {
                                 const m = text.match(/^(\d{1,2}):(\d{2})$/);
@@ -866,6 +892,7 @@ export default function ExpenseCreate({ route }: Props) {
 
                     <TextInput
                         label="メモ"
+                        editable={!readOnlyExpense}
                         value={description}
                         onChangeText={setDescription}
                         multiline
@@ -920,7 +947,7 @@ export default function ExpenseCreate({ route }: Props) {
                     ) : null}
                     {readOnlyExpense && (
                         <Text style={{ marginTop: 12 }}>
-                            グループと作成者を確認できない支出は閲覧のみ可能です。
+                            この支出は閲覧のみ可能です。
                         </Text>
                     )}
                     {/* 保存ボタン */}

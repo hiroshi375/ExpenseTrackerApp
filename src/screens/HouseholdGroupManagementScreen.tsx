@@ -1,26 +1,25 @@
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, FlatList, StyleSheet, View } from "react-native";
 import {
     ActivityIndicator,
     Button,
     Card,
+    Dialog,
+    Portal,
     RadioButton,
     Text,
+    TextInput,
 } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import {
-    clearCurrentHouseholdGroupId,
-    getCurrentHouseholdGroupId,
+    loadCurrentHouseholdGroupSelection,
     setCurrentHouseholdGroupId,
 } from "../services/currentHouseholdGroupService";
-import {
-    type HouseholdGroupListItem,
-    listCurrentUserHouseholdGroups,
-} from "../services/householdGroupService";
+import { renameHouseholdGroup, type HouseholdGroupListItem } from "../services/householdGroupService";
 
 type Props = NativeStackScreenProps<
     RootStackParamList,
@@ -39,104 +38,121 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
         null,
     );
 
-    // --------------------------------------------------
-    // グループ一覧読み込み
-    // --------------------------------------------------
+    const [renameTarget, setRenameTarget] = useState<HouseholdGroupListItem | null>(null);
+    const [newName, setNewName] = useState("");
+    const [renaming, setRenaming] = useState(false);
+    const renameInFlight = useRef(false);
+
+    const focusVersion = useRef(0);
+    const selecting = useRef(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+
     const loadGroups = useCallback(async () => {
+        const version = focusVersion.current;
+        setLoading(true);
+        setLoadFailed(false);
+        setGroups([]);
+        setCurrentGroupIdState(null);
         try {
-            setLoading(true);
-
-            const [groupList, savedGroupId] = await Promise.all([
-                listCurrentUserHouseholdGroups(),
-                getCurrentHouseholdGroupId(),
-            ]);
-
-            setGroups(groupList);
-
-            // --------------------------------------------------
-            // 保存済みcurrentGroupIdが
-            // 現在も所属しているグループか確認
-            // --------------------------------------------------
-            const savedGroupExists =
-                savedGroupId !== null &&
-                groupList.some((group) => group.groupId === savedGroupId);
-
-            if (savedGroupExists) {
-                setCurrentGroupIdState(savedGroupId);
-                return;
+            const selection = await loadCurrentHouseholdGroupSelection();
+            if (focusVersion.current === version) {
+                setGroups(selection.groups);
+                setCurrentGroupIdState(selection.currentGroupId);
             }
-
-            // --------------------------------------------------
-            // 保存済みグループが無効になっている場合
-            // --------------------------------------------------
-            if (savedGroupId) {
-                await clearCurrentHouseholdGroupId();
-            }
-
-            // --------------------------------------------------
-            // 所属グループが1つだけなら自動選択
-            // --------------------------------------------------
-            if (groupList.length === 1) {
-                const firstGroup = groupList[0];
-
-                await setCurrentHouseholdGroupId(firstGroup.groupId);
-
-                setCurrentGroupIdState(firstGroup.groupId);
-
-                return;
-            }
-
-            setCurrentGroupIdState(null);
         } catch (error) {
             console.error("[HouseholdGroupManagement] load error:", error);
-
-            Alert.alert(
-                "取得エラー",
-                error instanceof Error
-                    ? error.message
-                    : "家計簿グループの取得に失敗しました。",
-            );
+            if (focusVersion.current === version) {
+                setLoadFailed(true);
+            }
         } finally {
-            setLoading(false);
+            if (focusVersion.current === version) {
+                setLoading(false);
+            }
         }
     }, []);
 
     useFocusEffect(
         useCallback(() => {
             void loadGroups();
+            return () => {
+                focusVersion.current += 1;
+                setRenameTarget(null);
+            };
         }, [loadGroups]),
     );
 
-    // --------------------------------------------------
-    // 使用グループ選択
-    // --------------------------------------------------
     const handleSelectGroup = async (group: HouseholdGroupListItem) => {
-        if (selectingGroupId) {
+        if (selecting.current) {
             return;
         }
 
+        const version = focusVersion.current;
+        selecting.current = true;
+        setSelectingGroupId(group.groupId);
         try {
-            setSelectingGroupId(group.groupId);
+            const selection = await setCurrentHouseholdGroupId(group.groupId);
+            if (focusVersion.current !== version) {
+                return;
+            }
 
-            await setCurrentHouseholdGroupId(group.groupId);
+            setGroups(selection.groups);
+            setCurrentGroupIdState(selection.currentGroupId);
 
-            setCurrentGroupIdState(group.groupId);
+            if (selection.currentGroupId !== group.groupId) {
+                Alert.alert(
+                    "グループを選択できません",
+                    "有効な所属グループを選び直してください。",
+                );
+                return;
+            }
 
-            Alert.alert(
-                "グループを変更しました",
-                `「${group.name}」を使用します。`,
-            );
+            Alert.alert("グループを変更しました", `「${group.name}」を使用します。`);
         } catch (error) {
             console.error("[HouseholdGroupManagement] select error:", error);
-
-            Alert.alert(
-                "変更エラー",
-                "使用するグループを変更できませんでした。",
-            );
+            if (focusVersion.current === version) {
+                setGroups([]);
+                setCurrentGroupIdState(null);
+                setLoadFailed(true);
+            }
         } finally {
+            selecting.current = false;
             setSelectingGroupId(null);
         }
     };
+
+    const handleRename = async () => {
+        if (!renameTarget || !newName.trim() || renameInFlight.current) {
+            return;
+        }
+
+        const version = focusVersion.current;
+        renameInFlight.current = true;
+        setRenaming(true);
+        try {
+            await renameHouseholdGroup(renameTarget.groupId, newName.trim());
+            if (version === focusVersion.current) {
+                setRenameTarget(null);
+                await loadGroups();
+            }
+        } catch (error) {
+            console.error("[HouseholdGroupManagement] rename error:", error);
+            if (version === focusVersion.current) {
+                Alert.alert("変更エラー", "グループ名を変更できませんでした。");
+            }
+        } finally {
+            renameInFlight.current = false;
+            setRenaming(false);
+        }
+    };
+
+    if (loadFailed) {
+        return (
+            <View style={styles.center}>
+                <Text>グループの所属を確認できませんでした。</Text>
+                <Button onPress={() => void loadGroups()}>再試行</Button>
+            </View>
+        );
+    }
 
     if (loading) {
         return (
@@ -236,6 +252,17 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
                                         )}
                                     </View>
                                 </View>
+                                {item.role === "OWNER" && (
+                                    <Button
+                                        onPress={() => {
+                                            setRenameTarget(item);
+                                            setNewName(item.name);
+                                        }}
+                                        disabled={selectingGroupId !== null}
+                                    >
+                                        グループ名を変更
+                                    </Button>
+                                )}
                             </Card.Content>
                         </Card>
                     );
@@ -254,6 +281,36 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
                     新しいグループを作成
                 </Button>
             </SafeAreaView>
+            <Portal>
+                <Dialog
+                    visible={renameTarget !== null}
+                    dismissable={!renaming}
+                    dismissableBackButton={!renaming}
+                    onDismiss={() => setRenameTarget(null)}
+                >
+                    <Dialog.Title>グループ名を変更</Dialog.Title>
+                    <Dialog.Content>
+                        <TextInput
+                            label="グループ名"
+                            value={newName}
+                            onChangeText={setNewName}
+                            disabled={renaming}
+                        />
+                    </Dialog.Content>
+                    <Dialog.Actions>
+                        <Button disabled={renaming} onPress={() => setRenameTarget(null)}>
+                            キャンセル
+                        </Button>
+                        <Button
+                            loading={renaming}
+                            disabled={renaming || !newName.trim() || newName.trim() === renameTarget?.name}
+                            onPress={handleRename}
+                        >
+                            保存
+                        </Button>
+                    </Dialog.Actions>
+                </Dialog>
+            </Portal>
         </View>
     );
 }

@@ -45,16 +45,21 @@ export default function HouseholdGroupCreateScreen({ navigation }: Props) {
                 name: trimmedName,
             });
 
-            await setCurrentHouseholdGroupId(groupId);
+            let selected = false;
+            try {
+                const selection = await setCurrentHouseholdGroupId(groupId);
+                selected = selection.currentGroupId === groupId;
+            } catch (error) {
+                console.error("[HouseholdGroupCreate] select error:", error);
+            }
 
-            Alert.alert("作成完了", `「${trimmedName}」を作成しました。`, [
-                {
-                    text: "OK",
-                    onPress: () => {
-                        navigation.goBack();
-                    },
-                },
-            ]);
+            Alert.alert(
+                "作成完了",
+                selected
+                    ? `「${trimmedName}」を作成しました。`
+                    : `「${trimmedName}」を作成しました。管理画面から使用するグループを選択してください。`,
+                [{ text: "OK", onPress: () => navigation.goBack() }],
+            );
         } catch (error) {
             console.error("[HouseholdGroupCreate] error:", error);
 
