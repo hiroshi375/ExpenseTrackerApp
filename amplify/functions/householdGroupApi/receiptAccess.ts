@@ -6,6 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
+import { recognizeJpeg } from "../receiptRecognition/recognizeJpeg";
 import { dynamo } from "./dynamo";
 
 // The mobile client supplies the object body after the URL has been signed.
@@ -36,16 +37,15 @@ async function loadExpenseReceipt(expenseId: string, table: string) {
     return Item;
 }
 
-export async function prepareReceiptUpload(
+async function requireReceiptWriter(
     identity: unknown,
-    input: Schema["prepareReceiptUpload"]["args"],
+    input: { groupId?: string | null; expenseId?: string | null },
     issuer: string,
     tables: Tables,
 ) {
     const userId = requireCognitoUserId(identity, issuer);
-    if (Boolean(input.groupId) === Boolean(input.expenseId) ||
-        !Number.isInteger(input.size) || input.size < 1 || input.size > MAX_SIZE) {
-        throw new Error("Invalid receipt upload.");
+    if (Boolean(input.groupId) === Boolean(input.expenseId)) {
+        throw new Error("Invalid receipt target.");
     }
 
     let groupId = input.groupId;
@@ -55,10 +55,22 @@ export async function prepareReceiptUpload(
         groupId = expense.groupId;
     }
 
-    const membership = await requireActiveHouseholdMembership(
+    return requireActiveHouseholdMembership(
         identity, groupId, issuer, createAuthorizationReader(tables.membership, tables.group),
     );
-    const key = uploadPrefix(membership.groupId, userId) + randomUUID() + ".jpg";
+}
+
+export async function prepareReceiptUpload(
+    identity: unknown,
+    input: Schema["prepareReceiptUpload"]["args"],
+    issuer: string,
+    tables: Tables,
+) {
+    if (!Number.isInteger(input.size) || input.size < 1 || input.size > MAX_SIZE) {
+        throw new Error("Invalid receipt size.");
+    }
+    const { groupId, userId } = await requireReceiptWriter(identity, input, issuer, tables);
+    const key = uploadPrefix(groupId, userId) + randomUUID() + ".jpg";
     const url = await getSignedUrl(s3, new PutObjectCommand({
         Bucket: bucket(),
         Key: key,
@@ -99,13 +111,43 @@ export async function validateReceiptAttachment(
 ) {
     if (key == null) return;
 
+    requireOwnedReceiptKey(key, membership);
+    const object = await s3.send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+    validateReceiptMetadata(object);
+}
+
+function validateReceiptMetadata(object: { ContentType?: string; ContentLength?: number }) {
+    if (object.ContentType !== JPEG || !object.ContentLength || object.ContentLength > MAX_SIZE) {
+        throw new Error("Invalid receipt object.");
+    }
+}
+
+
+function requireOwnedReceiptKey(key: string, membership: { groupId: string; userId: string }) {
     const prefix = uploadPrefix(membership.groupId, membership.userId);
     if (!key.startsWith(prefix) || !UUID_PATTERN.test(key.slice(prefix.length))) {
         throw new Error("Unauthorized receipt.");
     }
 
-    const object = await s3.send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
-    if (object.ContentType !== JPEG || !object.ContentLength || object.ContentLength > MAX_SIZE) {
-        throw new Error("Invalid receipt object.");
+}
+
+export async function recognizeReceipt(
+    identity: unknown,
+    input: Schema["recognizeReceipt"]["args"],
+    issuer: string,
+    tables: Tables,
+) {
+    const membership = await requireReceiptWriter(identity, input, issuer, tables);
+    requireOwnedReceiptKey(input.key, membership);
+
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket(), Key: input.key }));
+    validateReceiptMetadata(object);
+    if (!object.Body) throw new Error("Receipt unavailable.");
+    const bytes = await object.Body.transformToByteArray();
+    if (bytes.length !== object.ContentLength || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+        throw new Error("Invalid JPEG.");
     }
+    // A membership may have changed while S3 was being read.
+    await requireReceiptWriter(identity, input, issuer, tables);
+    return recognizeJpeg(bytes);
 }

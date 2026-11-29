@@ -11,8 +11,9 @@ import { renameHouseholdGroup } from "./renameHouseholdGroup";
 import { getGroupExpense } from "./getGroupExpense";
 import { reviewGroupExpense } from "./reviewGroupExpense";
 
-import { getReceiptUrl, prepareReceiptUpload } from "./receiptAccess";
+import { getReceiptUrl, prepareReceiptUpload, recognizeReceipt } from "./receiptAccess";
 
+type RecognizeEvent = Parameters<Schema["recognizeReceipt"]["functionHandler"]>[0];
 type ReceiptUrlEvent = Parameters<Schema["getReceiptUrl"]["functionHandler"]>[0];
 type ReceiptUploadEvent = Parameters<Schema["prepareReceiptUpload"]["functionHandler"]>[0];
 type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
@@ -26,6 +27,7 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | (Pick<RecognizeEvent, "identity" | "arguments"> & { fieldName: "recognizeReceipt" })
     | (Pick<ReceiptUrlEvent, "identity" | "arguments"> & { fieldName: "getReceiptUrl" })
     | (Pick<ReceiptUploadEvent, "identity" | "arguments"> & { fieldName: "prepareReceiptUpload" })
     | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
@@ -63,6 +65,7 @@ export const handler = async (event: ResolverEvent) => {
     }
 
     if (
+        event.fieldName === "recognizeReceipt" ||
         event.fieldName === "getReceiptUrl" ||
         event.fieldName === "prepareReceiptUpload" ||
         event.fieldName === "getGroupExpense" ||
@@ -81,6 +84,9 @@ export const handler = async (event: ResolverEvent) => {
             group: HOUSEHOLD_GROUP_TABLE_NAME,
             transaction,
         };
+        if (event.fieldName === "recognizeReceipt") {
+            return recognizeReceipt(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
         if (event.fieldName === "getReceiptUrl") {
             return getReceiptUrl(event.identity, event.arguments.expenseId, COGNITO_ISSUER, tables);
         }

@@ -50,11 +50,18 @@ export default function ReceiptCameraScreen({ navigation }: Props) {
                     exif: true,
                 });
 
-            navigation.navigate("ExpenseCreate", {
+            // Return the photo to the form that opened this camera.
+            if (!navigation.isFocused()) return;
+            const state = navigation.getState();
+            if (state.routes[state.index - 1]?.name !== "ExpenseCreate") {
+                throw new Error("撮影元の経費登録画面が見つかりません。");
+            }
+
+            navigation.popTo("ExpenseCreate", {
                 capturedImageUri: photo.uri,
                 capturedImageWidth: photo.width,
                 capturedImageHeight: photo.height,
-            });
+            }, { merge: true });
         } catch (e) {
             console.error(e);
             Alert.alert("エラー", "撮影に失敗しました");

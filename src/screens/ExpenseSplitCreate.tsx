@@ -57,7 +57,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
 
       setLoading(true);
 
-      const groupId = await getCurrentHouseholdGroupId();
+      const groupId = route.params.groupId ?? await getCurrentHouseholdGroupId();
       if (!groupId) {
         Alert.alert("家計簿グループ", "家計簿グループ管理で使用するグループを選択してください。");
         return;

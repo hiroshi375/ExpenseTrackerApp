@@ -21,7 +21,7 @@ import {
 } from "react-native-paper";
 import { DatePickerModal } from "react-native-paper-dates";
 import type { Schema } from "../../amplify/data/resource";
-import { isSandbox } from "../config/amplifyConfig";
+import { canUseReceiptOcr } from "../config/amplifyConfig";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
@@ -29,10 +29,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "ExpenseCreate">;
 
 const client = generateClient<Schema>();
 
-const RECEIPT_RECOGNITION_API_URL =
-    process.env.EXPO_PUBLIC_RECEIPT_RECOGNITION_API_URL?.trim() ?? "";
-const canUseReceiptRecognition =
-    !isSandbox && RECEIPT_RECOGNITION_API_URL !== "";
+type ReceiptTarget = { expenseId: string } | { groupId: string };
 
 export default function ExpenseCreate(props: Props) {
     const expenseId = props.route.params?.expenseId;
@@ -187,10 +184,16 @@ function ExpenseForm({ route }: Props) {
     // -----------------------------
     // S3アップロード
     // -----------------------------
-    const uploadReceiptImage = async (uri: string, groupId?: string | null) => {
+    const resolveReceiptTarget = async (groupId?: string | null): Promise<ReceiptTarget> => {
+        if (expenseId) return { expenseId };
+        const selectedGroupId = groupId ?? await getCurrentHouseholdGroupId();
+        if (!selectedGroupId) throw new Error("使用する家計簿グループを選択してください。");
+        return { groupId: selectedGroupId };
+    };
+
+    const uploadReceiptImage = async (uri: string, target: ReceiptTarget) => {
         const local = await fetch(uri);
         const blob = await local.blob();
-        const target = expenseId ? { expenseId } : { groupId: groupId ?? await getCurrentHouseholdGroupId() };
         const { data, errors } = await client.mutations.prepareReceiptUpload(
             { ...target, size: blob.size },
             { authMode: "userPool" },
@@ -210,38 +213,19 @@ function ExpenseForm({ route }: Props) {
     // -----------------------------
     // OCR API呼び出し
     // -----------------------------
-    const callReceiptRecognition = async (imageKey: string) => {
-        if (!canUseReceiptRecognition) {
-            throw new Error(
-                "この環境ではレシート認識機能は利用できません。",
-            );
-        }
-
-        const res = await fetch(RECEIPT_RECOGNITION_API_URL, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                imageKey,
-            }),
-        });
-
-        const json = await res.json();
-
-        console.log("OCR結果", JSON.stringify(json, null, 2));
-
-        if (!res.ok || !json.ok) {
-            throw new Error(json.error ?? "レシート解析に失敗しました");
-        }
-
-        return json.data;
+    const callReceiptRecognition = async (key: string, target: ReceiptTarget) => {
+        const { data, errors } = await client.mutations.recognizeReceipt(
+            { ...target, key },
+            { authMode: "userPool" },
+        );
+        if (errors?.length || !data) throw new Error("レシート解析に失敗しました。手入力で保存できます。");
+        return data;
     };
 
     // -----------------------------
     // OCR結果を画面に反映
     // -----------------------------
-    const applyReceiptOcrResult = (data: any) => {
+    const applyReceiptOcrResult = (data: Schema["ReceiptOcrResult"]["type"]) => {
         setTitle(data.title ?? "");
         setAmount(String(data.amount ?? ""));
         setStoreName(data.storeName ?? "");
@@ -266,25 +250,17 @@ function ExpenseForm({ route }: Props) {
         setImageUri(manipulated.uri);
         setNewReceiptImagePath("");
 
-        if (isSandbox) {
+        if (!canUseReceiptOcr) {
             return;
         }
 
-        if (!canUseReceiptRecognition) {
-            Alert.alert(
-                "レシート認識",
-                "この環境ではレシート認識機能は利用できません。",
-            );
-            return;
-        }
-
-        const imageKey = await uploadReceiptImage(manipulated.uri);
-
+        const target = await resolveReceiptTarget();
+        const imageKey = await uploadReceiptImage(manipulated.uri, target);
         setNewReceiptImagePath(imageKey);
 
-        const data = await callReceiptRecognition(imageKey);
+        const data = await callReceiptRecognition(imageKey, target);
 
-        if (receiptReadMode === "split") {
+        if (receiptReadMode === "split" && "groupId" in target) {
             const items = data.items ?? [];
 
             if (!items.length) {
@@ -297,10 +273,11 @@ function ExpenseForm({ route }: Props) {
 
             navigation.navigate("ExpenseSplitCreate", {
                 receiptImagePath: imageKey,
+                groupId: target.groupId,
                 storeName: data.storeName ?? "",
                 paymentMethod: data.paymentMethod ?? paymentMethod,
                 transactionDate: data.transactionDate ?? transactionDate,
-                items: items.map((item: any) => ({
+                items: items.map((item) => ({
                     title: item.title ?? "",
                     amount: Number(item.amount ?? 0),
                     categoryId: item.categoryId ?? "default",
@@ -442,7 +419,7 @@ function ExpenseForm({ route }: Props) {
 
             // 編集時に画像を変更しない場合、サーバー側で現在の参照を保持する。
             const changedReceiptPath =
-                newReceiptImagePath || (imageUri ? await uploadReceiptImage(imageUri, groupId) : "");
+                newReceiptImagePath || (imageUri ? await uploadReceiptImage(imageUri, await resolveReceiptTarget(groupId)) : "");
 
             // -----------------------------
             // Transaction作成(編集の場合は更新)
@@ -685,7 +662,7 @@ function ExpenseForm({ route }: Props) {
                                     marginTop: 8,
                                 }}
                             >
-                                {isSandbox ? "処理中..." : "解析中..."}
+                                {canUseReceiptOcr ? "解析中..." : "処理中..."}
                             </Text>
                         </View>
                     )}
@@ -789,7 +766,7 @@ function ExpenseForm({ route }: Props) {
                             <Button
                                 mode="outlined"
                                 onPress={() => setReadModeMenuVisible(true)}
-                                disabled={readOnlyExpense}
+                                disabled={readOnlyExpense || !!expenseId}
                                 style={{ marginTop: 10 }}
                             >
                                 読み込み方法：

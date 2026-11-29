@@ -1,10 +1,12 @@
 import { defineBackend } from "@aws-amplify/backend";
 
+import { ArnFormat, Stack } from "aws-cdk-lib";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { TRANSACTION_GROUP_INDEX } from "./data/transactionIndexes";
 import { householdGroupApi } from "./functions/householdGroupApi/resource";
+import { OCR_MODEL_ID, OCR_PROFILE_ID } from "./functions/receiptRecognition/model";
 import { receiptRecognition } from "./functions/receiptRecognition/resource";
 import { storage } from "./storage/resource";
 const backend = defineBackend({
@@ -85,12 +87,21 @@ backend.householdGroupApi.addEnvironment(
   `https://${backend.auth.resources.userPool.userPoolProviderName}`,
 );
 
-// -----------------------------
-// Bedrock Invoke権限
-// -----------------------------
-backend.receiptRecognition.resources.lambda.addToRolePolicy(
-  new PolicyStatement({
-    actions: ["bedrock:InvokeModel"],
-    resources: ["*"],
-  }),
-);
+const stack = Stack.of(householdGroupLambda);
+const profileArn = stack.formatArn({
+  service: "bedrock", resource: "inference-profile",
+  resourceName: OCR_PROFILE_ID, arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+});
+const foundationModels = ["ap-northeast-1", "ap-northeast-3"].map((region) => stack.formatArn({
+  service: "bedrock", region, account: "", resource: "foundation-model",
+  resourceName: OCR_MODEL_ID, arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["bedrock:InvokeModel"],
+  resources: [profileArn],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["bedrock:InvokeModel"],
+  resources: foundationModels,
+  conditions: { StringEquals: { "bedrock:InferenceProfileArn": profileArn } },
+}));

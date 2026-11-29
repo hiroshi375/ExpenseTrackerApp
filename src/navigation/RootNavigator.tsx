@@ -44,6 +44,7 @@ export type RootStackParamList = {
     HouseholdGroupCreate: undefined;
     ApprovalList: undefined;
     ExpenseSplitCreate: {
+        groupId?: string,
         receiptImagePath: string;
         receiptImageUrl?: string;
         storeName?: string;

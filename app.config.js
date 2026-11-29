@@ -57,6 +57,7 @@ module.exports = ({ config }) => {
 
     if (isSandbox) {
         delete extra.eas;
+        extra.sandboxReceiptOcr = process.env.SANDBOX_RECEIPT_OCR === "1";
 
         if (process.env.EXPO_PUBLIC_RECEIPT_RECOGNITION_API_URL?.trim()) {
             throw new Error(

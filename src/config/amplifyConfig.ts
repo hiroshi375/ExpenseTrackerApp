@@ -25,4 +25,6 @@ export const appVariant = validatedVariant;
 
 export const isSandbox = validatedVariant === "sandbox";
 
+export const canUseReceiptOcr = !isSandbox || extra?.sandboxReceiptOcr === true;
+
 export const amplifyOutputs = outputs;

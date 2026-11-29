@@ -54,6 +54,23 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        ReceiptOcrResult: a.customType({
+            storeName: a.string().required(),
+            paymentMethod: a.string().required(),
+            amount: a.float().required(),
+            transactionDate: a.string().required(),
+            title: a.string().required(),
+            description: a.string().required(),
+            items: a.ref("SplitExpenseLine").required().array().required(),
+        }),
+
+        recognizeReceipt: a
+            .mutation()
+            .arguments({ groupId: a.id(), expenseId: a.id(), key: a.string().required() })
+            .returns(a.ref("ReceiptOcrResult").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         getReceiptUrl: a
             .query()
             .arguments({ expenseId: a.id().required() })
