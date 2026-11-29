@@ -18,6 +18,17 @@ const backend = defineBackend({
 const { GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
 
+const receiptBucket = backend.storage.resources.bucket;
+backend.householdGroupApi.addEnvironment("RECEIPT_BUCKET", receiptBucket.bucketName);
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["s3:GetObject"],
+  resources: [receiptBucket.arnForObjects("receipt/*"), receiptBucket.arnForObjects("group-receipt/*")],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["s3:PutObject"],
+  resources: [receiptBucket.arnForObjects("group-receipt/*")],
+}));
+
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:GetItem"],

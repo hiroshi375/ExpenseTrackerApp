@@ -1,5 +1,4 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { env } from "../../../.amplify/generated/env/receiptRecognition";
 
 import {
     BedrockRuntimeClient,
@@ -50,7 +49,7 @@ export const handler = async (event: any) => {
         // -----------------------------
 
         // Amplify Gen2による環境別S3バケット名の取得
-        const bucketName = env.EXPENSE_STORAGE_BUCKET_NAME;
+        const bucketName = process.env.EXPENSE_STORAGE_BUCKET_NAME;
 
         if (
             !bucketName ||

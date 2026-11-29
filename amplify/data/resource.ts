@@ -42,6 +42,25 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        ReceiptUpload: a.customType({
+            key: a.string().required(),
+            url: a.url().required(),
+        }),
+
+        prepareReceiptUpload: a
+            .mutation()
+            .arguments({ groupId: a.id(), expenseId: a.id(), size: a.integer().required() })
+            .returns(a.ref("ReceiptUpload").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        getReceiptUrl: a
+            .query()
+            .arguments({ expenseId: a.id().required() })
+            .returns(a.url().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         GroupExpenseDetail: a.customType({
             id: a.id().required(),
             title: a.string().required(),

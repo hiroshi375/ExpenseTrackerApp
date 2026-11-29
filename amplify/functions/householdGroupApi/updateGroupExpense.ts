@@ -2,6 +2,7 @@ import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
+import { validateReceiptAttachment } from "./receiptAccess";
 import { dynamo } from "./dynamo";
 import { activeMembershipConditions, normalizeExpenseDetails } from "./expenseWrite";
 
@@ -32,6 +33,7 @@ export async function updateGroupExpense(
         issuer,
         createAuthorizationReader(tables.membership, tables.group),
     );
+    await validateReceiptAttachment(input.receiptImage, membership);
     const previousTime = Date.parse(input.expectedUpdatedAt);
     if (expense.updatedAt !== input.expectedUpdatedAt || !Number.isFinite(previousTime)) {
         throw new Error("Expense has changed. Reload it before editing.");

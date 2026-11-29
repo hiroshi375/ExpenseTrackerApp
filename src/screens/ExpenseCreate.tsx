@@ -6,7 +6,6 @@ import type {
 } from "@react-navigation/native-stack";
 import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
-import { getUrl, uploadData } from "aws-amplify/storage";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
@@ -188,22 +187,24 @@ function ExpenseForm({ route }: Props) {
     // -----------------------------
     // S3アップロード
     // -----------------------------
-    const uploadReceiptImage = async (uri: string) => {
-        const response = await fetch(uri);
-
-        const blob = await response.blob();
-
-        const path = `receipt/${Date.now()}.jpg`;
-
-        const result = await uploadData({
-            path,
-            data: blob,
-            options: {
-                contentType: "image/jpeg",
-            },
-        }).result;
-
-        return result.path;
+    const uploadReceiptImage = async (uri: string, groupId?: string | null) => {
+        const local = await fetch(uri);
+        const blob = await local.blob();
+        const target = expenseId ? { expenseId } : { groupId: groupId ?? await getCurrentHouseholdGroupId() };
+        const { data, errors } = await client.mutations.prepareReceiptUpload(
+            { ...target, size: blob.size },
+            { authMode: "userPool" },
+        );
+        if (errors?.length || !data) {
+            throw new Error("レシート画像のアップロードを許可できませんでした。");
+        }
+        const uploaded = await fetch(data.url, {
+            method: "PUT",
+            headers: { "Content-Type": "image/jpeg", "If-None-Match": "*" },
+            body: blob,
+        });
+        if (!uploaded.ok) throw new Error("レシート画像を保存できませんでした。");
+        return data.key;
     };
 
     // -----------------------------
@@ -263,6 +264,7 @@ function ExpenseForm({ route }: Props) {
         const manipulated = await normalizeReceiptImage(asset);
 
         setImageUri(manipulated.uri);
+        setNewReceiptImagePath("");
 
         if (isSandbox) {
             return;
@@ -440,9 +442,7 @@ function ExpenseForm({ route }: Props) {
 
             // 編集時に画像を変更しない場合、サーバー側で現在の参照を保持する。
             const changedReceiptPath =
-                isSandbox && imageUri
-                    ? await uploadReceiptImage(imageUri)
-                    : newReceiptImagePath;
+                newReceiptImagePath || (imageUri ? await uploadReceiptImage(imageUri, groupId) : "");
 
             // -----------------------------
             // Transaction作成(編集の場合は更新)
@@ -533,9 +533,13 @@ function ExpenseForm({ route }: Props) {
 
                 if (item.receiptImage) {
                     try {
-                        const imageResult = await getUrl({ path: item.receiptImage });
+                        const { data: imageUrl, errors } = await client.queries.getReceiptUrl(
+                            { expenseId },
+                            { authMode: "userPool" },
+                        );
+                        if (!imageUrl || errors?.length) throw new Error("画像を取得できませんでした。");
                         if (userId === (await getCurrentUser()).userId && active) {
-                            setReceiptImageUrl(imageResult.url.toString());
+                            setReceiptImageUrl(imageUrl);
                         }
                     } catch (error) {
                         console.error("[ExpenseCreate] receipt load error:", error);

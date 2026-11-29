@@ -11,6 +11,10 @@ import { renameHouseholdGroup } from "./renameHouseholdGroup";
 import { getGroupExpense } from "./getGroupExpense";
 import { reviewGroupExpense } from "./reviewGroupExpense";
 
+import { getReceiptUrl, prepareReceiptUpload } from "./receiptAccess";
+
+type ReceiptUrlEvent = Parameters<Schema["getReceiptUrl"]["functionHandler"]>[0];
+type ReceiptUploadEvent = Parameters<Schema["prepareReceiptUpload"]["functionHandler"]>[0];
 type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
 type ReviewExpenseEvent = Parameters<Schema["reviewGroupExpense"]["functionHandler"]>[0];
 
@@ -22,6 +26,8 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | (Pick<ReceiptUrlEvent, "identity" | "arguments"> & { fieldName: "getReceiptUrl" })
+    | (Pick<ReceiptUploadEvent, "identity" | "arguments"> & { fieldName: "prepareReceiptUpload" })
     | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
     | (Pick<ReviewExpenseEvent, "identity" | "arguments"> & { fieldName: "reviewGroupExpense" })
     | (Pick<ListExpenseEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenses" })
@@ -57,6 +63,8 @@ export const handler = async (event: ResolverEvent) => {
     }
 
     if (
+        event.fieldName === "getReceiptUrl" ||
+        event.fieldName === "prepareReceiptUpload" ||
         event.fieldName === "getGroupExpense" ||
         event.fieldName === "reviewGroupExpense" ||
         event.fieldName === "listGroupExpenses" ||
@@ -73,6 +81,12 @@ export const handler = async (event: ResolverEvent) => {
             group: HOUSEHOLD_GROUP_TABLE_NAME,
             transaction,
         };
+        if (event.fieldName === "getReceiptUrl") {
+            return getReceiptUrl(event.identity, event.arguments.expenseId, COGNITO_ISSUER, tables);
+        }
+        if (event.fieldName === "prepareReceiptUpload") {
+            return prepareReceiptUpload(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
         if (event.fieldName === "getGroupExpense") {
             return getGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
         }

@@ -16,10 +16,6 @@ export function normalizeExpenseDetails(input: ExpenseDetails, allowEmptyStoreNa
     }
 
     const receiptImage = input.receiptImage?.trim();
-    if (receiptImage && !/^receipt\/[^/]+$/.test(receiptImage)) {
-        throw new Error("Invalid receipt image path.");
-    }
-
     return {
         title,
         amount: input.amount,

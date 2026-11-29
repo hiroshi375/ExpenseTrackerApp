@@ -3,6 +3,7 @@ import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
+import { validateReceiptAttachment } from "./receiptAccess";
 import { dynamo } from "./dynamo";
 import { activeMembershipConditions, normalizeExpenseDetails } from "./expenseWrite";
 
@@ -20,6 +21,7 @@ export async function createGroupExpense(
         issuer,
         createAuthorizationReader(tables.membership, tables.group),
     );
+    await validateReceiptAttachment(input.receiptImage, membership);
     const { groupId, userId } = membership;
     const id = randomUUID();
     const now = new Date().toISOString();
