@@ -1,6 +1,6 @@
 import { defineBackend } from "@aws-amplify/backend";
 
-import { ArnFormat, Stack } from "aws-cdk-lib";
+import { ArnFormat, Aspects, CfnResource, Stack } from "aws-cdk-lib";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
@@ -16,6 +16,18 @@ const backend = defineBackend({
   receiptRecognition,
   householdGroupApi,
 });
+
+// Run after Amplify's sandbox aspect, which otherwise enables replacement on GSI changes.
+Aspects.of(backend.stack).add({
+  visit(construct) {
+    if (construct instanceof CfnResource &&
+        construct.cfnResourceType === "Custom::AmplifyDynamoDBTable") {
+      construct.addPropertyOverride("allowDestructiveGraphqlSchemaUpdates", false);
+      construct.addPropertyOverride("replaceTableUponGsiUpdate", false);
+      construct.addPropertyOverride("deletionProtectionEnabled", true);
+    }
+  },
+}, { priority: 1000 });
 
 const { GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
