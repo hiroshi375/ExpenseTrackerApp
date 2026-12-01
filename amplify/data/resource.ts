@@ -220,6 +220,58 @@ const schema = a
             ])
             .authorization((allow) => [allow.authenticated().to(["read"])]),
 
+        ApprovalRequestStatus: a.enum(["PENDING", "APPROVED", "REJECTED", "SUPERSEDED"]),
+        ApprovalHistoryAction: a.enum(["SUBMITTED", "APPROVED", "REJECTED", "SUPERSEDED"]),
+        ApprovalActorRole: a.enum(["OWNER", "ADMIN", "APPROVER", "MEMBER"]),
+
+        // Each submission gets its own ID. The submission mutation will claim one
+        // active slot on Transaction in the same write as the request and history.
+        ApprovalRequest: a
+            .model({
+                requestId: a.id().required(),
+                transactionId: a.id().required(),
+                groupId: a.id().required(),
+                requestedByUserId: a.string().required(),
+                requestedAt: a.datetime().required(),
+                transactionUpdatedAt: a.datetime().required(),
+                requestedTitle: a.string().required(),
+                requestedAmount: a.float().required(),
+                status: a.ref("ApprovalRequestStatus").required(),
+                decidedByUserId: a.string(),
+                decidedAt: a.datetime(),
+                decisionComment: a.string(),
+            })
+            .identifier(["requestId"])
+            .secondaryIndexes((index) => [
+                index("transactionId")
+                    .sortKeys(["requestedAt"])
+                    .name("approvalRequestsByTransaction")
+                    .queryField(null),
+                index("groupId")
+                    .sortKeys(["status", "requestedAt"])
+                    .name("approvalRequestsByGroupStatus")
+                    .queryField(null),
+            ])
+            .disableOperations(["queries", "mutations", "subscriptions"]),
+
+        ApprovalHistory: a
+            .model({
+                requestId: a.id().required(),
+                // The server assigns a fixed-width sequence for chronological sorting.
+                eventKey: a.string().required(),
+                transactionId: a.id().required(),
+                groupId: a.id().required(),
+                action: a.ref("ApprovalHistoryAction").required(),
+                previousStatus: a.ref("ApprovalRequestStatus"),
+                nextStatus: a.ref("ApprovalRequestStatus").required(),
+                actorUserId: a.string().required(),
+                actorRole: a.ref("ApprovalActorRole").required(),
+                occurredAt: a.datetime().required(),
+                comment: a.string(),
+            })
+            .identifier(["requestId", "eventKey"])
+            .disableOperations(["queries", "mutations", "subscriptions"]),
+
         HouseholdGroup: a
             .model({
                 groupId: a.id().required(),
