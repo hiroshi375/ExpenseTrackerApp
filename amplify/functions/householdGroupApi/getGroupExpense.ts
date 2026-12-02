@@ -1,5 +1,6 @@
 import { GetCommand } from "@aws-sdk/lib-dynamodb";
 
+import { canReviewGroupExpenses } from "../../data/expenseReviewRoles";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
@@ -28,7 +29,7 @@ export async function getGroupExpense(
         throw new Error("Unauthorized.");
     }
 
-    const { userId } = await requireActiveHouseholdMembership(
+    const { userId, role } = await requireActiveHouseholdMembership(
         identity,
         expense.groupId,
         issuer,
@@ -40,5 +41,7 @@ export async function getGroupExpense(
         typeof expense.updatedAt === "string" && Number.isFinite(Date.parse(expense.updatedAt))
         ? expense.updatedAt
         : null;
-    return { id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, editVersion };
+    return { id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, editVersion,
+        canViewApprovalHistory: expense.createdByUserId === userId || canReviewGroupExpenses(role),
+    };
 }

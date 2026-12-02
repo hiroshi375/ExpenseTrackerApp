@@ -25,6 +25,8 @@ import { canUseReceiptOcr } from "../config/amplifyConfig";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
+import ExpenseApprovalPanel from "./ExpenseApprovalPanel";
+
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseCreate">;
 
 const client = generateClient<Schema>();
@@ -966,6 +968,9 @@ function ExpenseForm({ route }: Props) {
                     </Surface>
                 </Card.Content>
             </Card>
+            {expenseId && loadedExpense?.canViewApprovalHistory && (
+                <ExpenseApprovalPanel transactionId={expenseId} />
+            )}
         </ScrollView>
     );
 }

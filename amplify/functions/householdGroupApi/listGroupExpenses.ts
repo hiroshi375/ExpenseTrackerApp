@@ -35,7 +35,7 @@ export async function listGroupExpenses(
             [tables.transaction]: {
                 Keys: keys,
                 ConsistentRead: true,
-                ProjectionExpression: "id, groupId, #type, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description",
+                ProjectionExpression: "id, groupId, #type, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId",
                 ExpressionAttributeNames: { "#type": "type" },
             },
         },
@@ -47,8 +47,8 @@ export async function listGroupExpenses(
     await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
     const items = (result.Responses?.[tables.transaction] ?? [])
         .filter((item) => item.groupId === groupId && item.type === "expense")
-        .map(({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description }) =>
-            ({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description }),
+        .map(({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId }) =>
+            ({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, hasPendingApprovalRequest: Boolean(activeApprovalRequestId), hasApprovalRequestHistory: Boolean(latestApprovalRequestId || activeApprovalRequestId) }),
         );
     return { items, nextId: page.LastEvaluatedKey?.id as string | undefined };
 }

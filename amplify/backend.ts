@@ -76,6 +76,39 @@ householdGroupLambda.addToRolePolicy(
     resources: [Transaction.tableArn],
   }),
 );
+const { ApprovalRequest, ApprovalHistory } = backend.data.resources.tables;
+backend.householdGroupApi.addEnvironment("APPROVAL_REQUEST_TABLE_NAME", ApprovalRequest.tableName);
+backend.householdGroupApi.addEnvironment("APPROVAL_HISTORY_TABLE_NAME", ApprovalHistory.tableName);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:PutItem"],
+    resources: [ApprovalRequest.tableArn, ApprovalHistory.tableArn],
+    conditions: {
+      StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
+    },
+  }),
+);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:GetItem"],
+    resources: [ApprovalRequest.tableArn],
+  }),
+);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:UpdateItem"],
+    resources: [ApprovalRequest.tableArn],
+    conditions: {
+      StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
+    },
+  }),
+);
+householdGroupLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ["dynamodb:Query"],
+    resources: [`${ApprovalRequest.tableArn}/index/approvalRequestsByTransaction`, ApprovalHistory.tableArn],
+  }),
+);
 backend.householdGroupApi.addEnvironment("TRANSACTION_TABLE_NAME", Transaction.tableName);
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({

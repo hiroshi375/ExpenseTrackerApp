@@ -1,3 +1,4 @@
+import { listGroupExpenseApprovals } from "./listGroupExpenseApprovals";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
@@ -9,6 +10,8 @@ import { createGroupExpenseSplit } from "./createGroupExpenseSplit";
 import { listGroupExpenses } from "./listGroupExpenses";
 import { renameHouseholdGroup } from "./renameHouseholdGroup";
 import { getGroupExpense } from "./getGroupExpense";
+import { submitGroupExpenseApproval } from "./submitGroupExpenseApproval";
+import { decideGroupExpenseApproval } from "./decideGroupExpenseApproval";
 import { reviewGroupExpense } from "./reviewGroupExpense";
 
 import { getReceiptUrl, prepareReceiptUpload, recognizeReceipt } from "./receiptAccess";
@@ -17,6 +20,9 @@ type RecognizeEvent = Parameters<Schema["recognizeReceipt"]["functionHandler"]>[
 type ReceiptUrlEvent = Parameters<Schema["getReceiptUrl"]["functionHandler"]>[0];
 type ReceiptUploadEvent = Parameters<Schema["prepareReceiptUpload"]["functionHandler"]>[0];
 type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
+type ListApprovalsEvent = Parameters<Schema["listGroupExpenseApprovals"]["functionHandler"]>[0];
+type SubmitApprovalEvent = Parameters<Schema["submitGroupExpenseApproval"]["functionHandler"]>[0];
+type DecideApprovalEvent = Parameters<Schema["decideGroupExpenseApproval"]["functionHandler"]>[0];
 type ReviewExpenseEvent = Parameters<Schema["reviewGroupExpense"]["functionHandler"]>[0];
 
 type ListExpenseEvent = Parameters<Schema["listGroupExpenses"]["functionHandler"]>[0];
@@ -31,6 +37,9 @@ type ResolverEvent =
     | (Pick<ReceiptUrlEvent, "identity" | "arguments"> & { fieldName: "getReceiptUrl" })
     | (Pick<ReceiptUploadEvent, "identity" | "arguments"> & { fieldName: "prepareReceiptUpload" })
     | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
+    | (Pick<ListApprovalsEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenseApprovals" })
+    | (Pick<SubmitApprovalEvent, "identity" | "arguments"> & { fieldName: "submitGroupExpenseApproval" })
+    | (Pick<DecideApprovalEvent, "identity" | "arguments"> & { fieldName: "decideGroupExpenseApproval" })
     | (Pick<ReviewExpenseEvent, "identity" | "arguments"> & { fieldName: "reviewGroupExpense" })
     | (Pick<ListExpenseEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenses" })
     | (Pick<RenameGroupEvent, "identity" | "arguments"> & { fieldName: "renameHouseholdGroup" })
@@ -70,6 +79,9 @@ export const handler = async (event: ResolverEvent) => {
         event.fieldName === "prepareReceiptUpload" ||
         event.fieldName === "getGroupExpense" ||
         event.fieldName === "reviewGroupExpense" ||
+        event.fieldName === "listGroupExpenseApprovals" ||
+        event.fieldName === "submitGroupExpenseApproval" ||
+        event.fieldName === "decideGroupExpenseApproval" ||
         event.fieldName === "listGroupExpenses" ||
         event.fieldName === "createGroupExpense" ||
         event.fieldName === "updateGroupExpense" ||
@@ -95,6 +107,25 @@ export const handler = async (event: ResolverEvent) => {
         }
         if (event.fieldName === "getGroupExpense") {
             return getGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        }
+        if (event.fieldName === "listGroupExpenseApprovals" ||
+            event.fieldName === "submitGroupExpenseApproval" || event.fieldName === "decideGroupExpenseApproval") {
+            const { APPROVAL_REQUEST_TABLE_NAME, APPROVAL_HISTORY_TABLE_NAME } = process.env;
+            if (!APPROVAL_REQUEST_TABLE_NAME || !APPROVAL_HISTORY_TABLE_NAME) {
+                throw new Error("Approval storage is not configured.");
+            }
+            const approvalTables = {
+                ...tables,
+                request: APPROVAL_REQUEST_TABLE_NAME,
+                history: APPROVAL_HISTORY_TABLE_NAME,
+            };
+            if (event.fieldName === "listGroupExpenseApprovals") {
+                return listGroupExpenseApprovals(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
+            }
+            if (event.fieldName === "decideGroupExpenseApproval") {
+                return decideGroupExpenseApproval(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
+            }
+            return submitGroupExpenseApproval(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
         }
         if (event.fieldName === "reviewGroupExpense") {
             return reviewGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);

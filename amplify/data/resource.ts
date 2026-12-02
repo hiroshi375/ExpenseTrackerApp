@@ -27,6 +27,8 @@ const schema = a
             storeName: a.string(),
             receiptImage: a.string(),
             approvalStatus: a.string(),
+            hasPendingApprovalRequest: a.boolean(),
+            hasApprovalRequestHistory: a.boolean(),
             description: a.string(),
         }),
 
@@ -88,12 +90,60 @@ const schema = a
             description: a.string(),
             receiptImage: a.string(),
             editVersion: a.datetime(),
+            canViewApprovalHistory: a.boolean(),
         }),
 
         getGroupExpense: a
             .query()
             .arguments({ id: a.id().required() })
             .returns(a.ref("GroupExpenseDetail").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        GroupExpenseApprovalEvent: a.customType({
+            eventKey: a.string().required(),
+            action: a.ref("ApprovalHistoryAction").required(),
+            occurredAt: a.datetime().required(),
+            actorRole: a.ref("ApprovalActorRole").required(),
+        }),
+
+        GroupExpenseApprovalItem: a.customType({
+            requestId: a.id().required(),
+            requestedAt: a.datetime().required(),
+            requestedTitle: a.string().required(),
+            requestedAmount: a.float().required(),
+            status: a.ref("ApprovalRequestStatus").required(),
+            events: a.ref("GroupExpenseApprovalEvent").required().array().required(),
+        }),
+
+        GroupExpenseApprovalPage: a.customType({
+            items: a.ref("GroupExpenseApprovalItem").required().array().required(),
+            nextRequestedAt: a.datetime(),
+            nextRequestId: a.id(),
+            submitVersion: a.datetime(),
+            reviewRequestId: a.id(),
+            hasPendingRequest: a.boolean().required(),
+            approvalStatus: a.string(),
+        }),
+
+        listGroupExpenseApprovals: a
+            .query()
+            .arguments({ transactionId: a.id().required(), beforeRequestedAt: a.datetime(), beforeRequestId: a.id() })
+            .returns(a.ref("GroupExpenseApprovalPage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        submitGroupExpenseApproval: a
+            .mutation()
+            .arguments({ transactionId: a.id().required(), expectedUpdatedAt: a.datetime().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        decideGroupExpenseApproval: a
+            .mutation()
+            .arguments({ requestId: a.id().required(), decision: a.string().required() })
+            .returns(a.ref("ApprovalRequestStatus").required())
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 

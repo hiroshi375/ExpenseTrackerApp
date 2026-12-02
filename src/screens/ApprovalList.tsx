@@ -34,7 +34,8 @@ export default function ApprovalList({ navigation }: Props) {
       const { group, items: expenses } = await listSelectedGroupExpenses();
       if (request === requestId.current && group && canReviewGroupExpenses(group.role)) {
         setItems(expenses.filter(
-          (item) => !item.approvalStatus || item.approvalStatus === "pending",
+          (item) => item.hasPendingApprovalRequest ||
+            (!item.hasApprovalRequestHistory && (!item.approvalStatus || item.approvalStatus === "pending")),
         ));
       }
     } catch (error) {
@@ -145,27 +146,31 @@ export default function ApprovalList({ navigation }: Props) {
                 <Text>{item.description ?? ""}</Text>
               </View>
 
-              <View style={styles.buttonRow}>
-                <Button
-                  mode="contained"
-                  onPress={() => reviewExpense(item.id, "approved")}
-                  buttonColor="#4f6f5f"
-                  textColor="#ffffff"
-                  style={styles.button}
-                >
-                  承認
-                </Button>
+              {item.hasPendingApprovalRequest ? (
+                <Text style={{ marginTop: 12 }}>承認待ちの申請があります。</Text>
+              ) : (
+                <View style={styles.buttonRow}>
+                  <Button
+                    mode="contained"
+                    onPress={() => reviewExpense(item.id, "approved")}
+                    buttonColor="#4f6f5f"
+                    textColor="#ffffff"
+                    style={styles.button}
+                  >
+                    承認
+                  </Button>
 
-                <Button
-                  mode="contained"
-                  onPress={() => reviewExpense(item.id, "rejected")}
-                  buttonColor="#6f5f5f"
-                  textColor="#ffffff"
-                  style={styles.button}
-                >
-                  却下
-                </Button>
-              </View>
+                  <Button
+                    mode="contained"
+                    onPress={() => reviewExpense(item.id, "rejected")}
+                    buttonColor="#6f5f5f"
+                    textColor="#ffffff"
+                    style={styles.button}
+                  >
+                    却下
+                  </Button>
+                </View>
+              )}
 
               <Button
                 mode="outlined"
@@ -176,7 +181,7 @@ export default function ApprovalList({ navigation }: Props) {
                 }
                 style={{ marginTop: 12 }}
               >
-                詳細を確認
+                {item.hasPendingApprovalRequest ? "申請内容・履歴を確認" : "詳細を確認"}
               </Button>
             </Card.Content>
           </Card>

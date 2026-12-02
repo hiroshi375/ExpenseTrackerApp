@@ -53,7 +53,7 @@ export async function reviewGroupExpense(
                     TableName: tables.transaction,
                     Key: { id },
                     UpdateExpression: "SET approvalStatus = :decision, updatedAt = :updatedAt",
-                    ConditionExpression: "groupId = :groupId AND #type = :expense AND (attribute_not_exists(approvalStatus) OR approvalStatus IN (:pending, :empty, :null)) AND " +
+                    ConditionExpression: "attribute_not_exists(activeApprovalRequestId) AND attribute_not_exists(latestApprovalRequestId) AND groupId = :groupId AND #type = :expense AND (attribute_not_exists(approvalStatus) OR approvalStatus IN (:pending, :empty, :null)) AND " +
                         (expense.updatedAt === undefined ? "attribute_not_exists(updatedAt)" : "updatedAt = :previous"),
                     ExpressionAttributeNames: { "#type": "type" },
                     ExpressionAttributeValues: {
