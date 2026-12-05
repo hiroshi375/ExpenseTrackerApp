@@ -4,12 +4,13 @@ import { TRANSACTION_GROUP_INDEX } from "../../data/transactionIndexes";
 import { requireActiveHouseholdMembership } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
 import { dynamo } from "./dynamo";
+import { readExpenseApprovalStates } from "./expenseApprovalState";
 
 export async function listGroupExpenses(
     identity: unknown,
     { groupId, nextId }: Schema["listGroupExpenses"]["args"],
     issuer: string,
-    tables: { membership: string; group: string; transaction: string },
+    tables: { membership: string; group: string; transaction: string; request: string },
 ) {
     const reader = createAuthorizationReader(tables.membership, tables.group);
     await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
@@ -44,11 +45,24 @@ export async function listGroupExpenses(
         throw new Error("Expense list is temporarily unavailable. Retry the page.");
     }
 
+    const expenses = (result.Responses?.[tables.transaction] ?? [])
+        .filter((item) => item.groupId === groupId && item.type === "expense");
+    const approvalStates = await readExpenseApprovalStates(expenses.map((item) => ({
+        id: item.id,
+        groupId,
+        approvalStatus: item.approvalStatus,
+        activeApprovalRequestId: item.activeApprovalRequestId,
+        latestApprovalRequestId: item.latestApprovalRequestId,
+    })), tables.request);
     await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
-    const items = (result.Responses?.[tables.transaction] ?? [])
-        .filter((item) => item.groupId === groupId && item.type === "expense")
-        .map(({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId }) =>
-            ({ id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, hasPendingApprovalRequest: Boolean(activeApprovalRequestId), hasApprovalRequestHistory: Boolean(latestApprovalRequestId || activeApprovalRequestId) }),
-        );
+    const items = expenses.map(({
+        id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage,
+        approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId,
+    }, index) => ({
+        id, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage,
+        approvalStatus, description, approvalState: approvalStates[index],
+        hasPendingApprovalRequest: Boolean(activeApprovalRequestId),
+        hasApprovalRequestHistory: Boolean(latestApprovalRequestId || activeApprovalRequestId),
+    }));
     return { items, nextId: page.LastEvaluatedKey?.id as string | undefined };
 }

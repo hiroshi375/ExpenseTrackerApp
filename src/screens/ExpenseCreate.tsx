@@ -26,6 +26,7 @@ import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
 import ExpenseApprovalPanel from "./ExpenseApprovalPanel";
+import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseCreate">;
 
@@ -968,8 +969,10 @@ function ExpenseForm({ route }: Props) {
                     </Surface>
                 </Card.Content>
             </Card>
-            {expenseId && loadedExpense?.canViewApprovalHistory && (
-                <ExpenseApprovalPanel transactionId={expenseId} />
+            {expenseId && loadedExpense && (
+                loadedExpense.canViewApprovalHistory
+                    ? <ExpenseApprovalPanel transactionId={expenseId} initialState={loadedExpense.approvalState} />
+                    : <Text style={{ marginTop: 16 }}>支出の承認状態：{formatExpenseApprovalState(loadedExpense.approvalState)}</Text>
             )}
         </ScrollView>
     );

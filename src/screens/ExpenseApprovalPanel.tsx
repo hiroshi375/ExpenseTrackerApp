@@ -5,6 +5,8 @@ import { Alert, View } from "react-native";
 import { ActivityIndicator, Button, Card, Text } from "react-native-paper";
 import type { Schema } from "../../amplify/data/resource";
 
+import { formatExpenseApprovalState } from "./expenseApprovalLabels";
+
 const client = generateClient<Schema>();
 const options = { authMode: "userPool" } as const;
 const labels = {
@@ -14,15 +16,11 @@ const labels = {
     REJECTED: "却下",
     SUPERSEDED: "支出の変更により申請終了",
 };
-const legacyLabels: Record<string, string> = {
-    approved: "承認済み",
-    rejected: "却下済み",
-    pending: "承認待ち",
-};
-
 type Page = Schema["GroupExpenseApprovalPage"]["type"];
 
-export default function ExpenseApprovalPanel({ transactionId }: { transactionId: string }) {
+export default function ExpenseApprovalPanel({
+    transactionId, initialState,
+}: { transactionId: string; initialState: Page["approvalState"] }) {
     const [page, setPage] = useState<Page | null>(null);
     const [failed, setFailed] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -103,6 +101,7 @@ export default function ExpenseApprovalPanel({ transactionId }: { transactionId:
         <Card style={{ marginTop: 16 }}>
             <Card.Content style={{ gap: 8 }}>
                 <Text variant="titleMedium">承認申請・履歴</Text>
+                <Text>支出の承認状態：{formatExpenseApprovalState(page?.approvalState ?? initialState)}</Text>
                 {failed ? (
                     <>
                         <Text>承認情報を取得できませんでした。</Text>
@@ -110,14 +109,19 @@ export default function ExpenseApprovalPanel({ transactionId }: { transactionId:
                     </>
                 ) : !page ? <ActivityIndicator accessibilityLabel="承認情報を読み込み中" /> : (
                     <>
-                        {page.hasPendingRequest && <Text>承認待ちの申請があります。</Text>}
-                        {!page.hasPendingRequest && page.approvalStatus && legacyLabels[page.approvalStatus] && (
-                            <Text>支出の承認状態：{legacyLabels[page.approvalStatus]}</Text>
+                        {page.approvalReadOnly ? (
+                            <Text>現在は閲覧のみ可能です。申請と判定は一時停止中です。</Text>
+                        ) : page.approvalState === "LEGACY_PENDING" && (
+                            <Text>{page.submitVersion
+                                ? "旧方式の承認待ちを、新方式で申請できます。"
+                                : "新方式への引き継ぎは、有効な所属を持つ支出の作成者が行います。"}</Text>
                         )}
                         {page.submitVersion && (
                             <Button mode="contained" disabled={busy} onPress={() => void act("submit")}>
-                                {page.items.length || page.approvalStatus === "rejected"
-                                    ? "保存済みの内容で再申請" : "保存済みの内容で申請"}
+                                {page.approvalState === "LEGACY_PENDING"
+                                    ? "新方式で申請"
+                                    : page.items.length || page.approvalState === "LEGACY_REJECTED"
+                                        ? "保存済みの内容で再申請" : "保存済みの内容で申請"}
                             </Button>
                         )}
                         {page.reviewRequestId && (

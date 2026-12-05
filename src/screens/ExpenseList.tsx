@@ -19,6 +19,8 @@ import type { RootStackParamList } from "../navigation/RootNavigator";
 
 import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
+import { formatExpenseApprovalState } from "./expenseApprovalLabels";
+
 const client = generateClient<Schema>();
 
 const NAVIGATION_STATE_KEY = "expense-tracker-navigation-state-v1";
@@ -39,14 +41,6 @@ const handleSignOut = async () => {
 const truncateText = (text: string | null | undefined, maxLength: number) => {
     if (!text) return "";
     return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
-};
-
-// 承認ステータスの表示をわかりやすくするユーティリティ関数
-const formatApprovalStatus = (status: string | null | undefined) => {
-    if (status === "approved") return "承認済み";
-    if (status === "rejected") return "却下";
-    if (status === "pending") return "承認待ち";
-    return "未承認";
 };
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseList">;
@@ -264,17 +258,15 @@ export default function ExpenseList({ navigation }: Props) {
                                             fontSize: 12,
                                             textAlign: "right",
                                             color:
-                                                item.approvalStatus ===
-                                                "approved"
+                                                item.approvalState === "APPROVED" || item.approvalState === "LEGACY_APPROVED"
                                                     ? "green"
-                                                    : item.approvalStatus ===
-                                                        "rejected"
+                                                    : item.approvalState === "REJECTED" || item.approvalState === "LEGACY_REJECTED"
                                                       ? "red"
                                                       : "gray",
                                         }}
                                     >
-                                        {formatApprovalStatus(
-                                            item.approvalStatus,
+                                        {formatExpenseApprovalState(
+                                            item.approvalState,
                                         )}
                                     </Text>
                                 </View>

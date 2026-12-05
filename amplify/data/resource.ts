@@ -17,6 +17,11 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        GroupExpenseApprovalState: a.enum([
+            "UNSUBMITTED", "PENDING", "APPROVED", "REJECTED", "SUPERSEDED",
+            "LEGACY_PENDING", "LEGACY_APPROVED", "LEGACY_REJECTED", "UNKNOWN",
+        ]),
+
         GroupExpenseListItem: a.customType({
             id: a.id().required(),
             userId: a.id().required(),
@@ -27,6 +32,7 @@ const schema = a
             storeName: a.string(),
             receiptImage: a.string(),
             approvalStatus: a.string(),
+            approvalState: a.ref("GroupExpenseApprovalState").required(),
             hasPendingApprovalRequest: a.boolean(),
             hasApprovalRequestHistory: a.boolean(),
             description: a.string(),
@@ -90,6 +96,7 @@ const schema = a
             description: a.string(),
             receiptImage: a.string(),
             editVersion: a.datetime(),
+            approvalState: a.ref("GroupExpenseApprovalState").required(),
             canViewApprovalHistory: a.boolean(),
         }),
 
@@ -124,6 +131,8 @@ const schema = a
             reviewRequestId: a.id(),
             hasPendingRequest: a.boolean().required(),
             approvalStatus: a.string(),
+            approvalReadOnly: a.boolean().required(),
+            approvalState: a.ref("GroupExpenseApprovalState").required(),
         }),
 
         listGroupExpenseApprovals: a
@@ -144,13 +153,6 @@ const schema = a
             .mutation()
             .arguments({ requestId: a.id().required(), decision: a.string().required() })
             .returns(a.ref("ApprovalRequestStatus").required())
-            .authorization((allow) => [allow.authenticated()])
-            .handler(a.handler.function(householdGroupApi)),
-
-        reviewGroupExpense: a
-            .mutation()
-            .arguments({ id: a.id().required(), decision: a.string().required() })
-            .returns(a.id().required())
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 

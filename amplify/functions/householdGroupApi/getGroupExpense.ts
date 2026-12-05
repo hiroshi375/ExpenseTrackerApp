@@ -5,12 +5,13 @@ import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
 import { dynamo } from "./dynamo";
+import { readExpenseApprovalStates } from "./expenseApprovalState";
 
 export async function getGroupExpense(
     identity: unknown,
     { id }: Schema["getGroupExpense"]["args"],
     issuer: string,
-    tables: { membership: string; group: string; transaction: string },
+    tables: { membership: string; group: string; transaction: string; request: string },
 ) {
     requireCognitoUserId(identity, issuer);
     if (!id.trim()) {
@@ -21,7 +22,7 @@ export async function getGroupExpense(
         TableName: tables.transaction,
         Key: { id },
         ConsistentRead: true,
-        ProjectionExpression: "id, groupId, #type, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage",
+        ProjectionExpression: "id, groupId, #type, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
 
@@ -29,19 +30,22 @@ export async function getGroupExpense(
         throw new Error("Unauthorized.");
     }
 
-    const { userId, role } = await requireActiveHouseholdMembership(
-        identity,
-        expense.groupId,
-        issuer,
-        createAuthorizationReader(tables.membership, tables.group),
-    );
+    const reader = createAuthorizationReader(tables.membership, tables.group);
+    const { groupId } = await requireActiveHouseholdMembership(identity, expense.groupId, issuer, reader);
+    const [approvalState] = await readExpenseApprovalStates([{
+        id, groupId,
+        approvalStatus: expense.approvalStatus,
+        activeApprovalRequestId: expense.activeApprovalRequestId,
+        latestApprovalRequestId: expense.latestApprovalRequestId,
+    }], tables.request);
+    const { userId, role } = await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
 
     const { title, amount, paymentMethod, transactionDate, storeName, description, receiptImage } = expense;
     const editVersion = expense.createdByUserId === userId &&
         typeof expense.updatedAt === "string" && Number.isFinite(Date.parse(expense.updatedAt))
         ? expense.updatedAt
         : null;
-    return { id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, editVersion,
+    return { id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, editVersion, approvalState,
         canViewApprovalHistory: expense.createdByUserId === userId || canReviewGroupExpenses(role),
     };
 }

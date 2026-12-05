@@ -70,13 +70,18 @@ householdGroupLambda.addToRolePolicy(
     resources: [`${Transaction.tableArn}/index/${TRANSACTION_GROUP_INDEX}`],
   }),
 );
+const { ApprovalRequest, ApprovalHistory } = backend.data.resources.tables;
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:BatchGetItem"],
-    resources: [Transaction.tableArn],
+    resources: [Transaction.tableArn, ApprovalRequest.tableArn],
   }),
 );
-const { ApprovalRequest, ApprovalHistory } = backend.data.resources.tables;
+const approvalReadOnly = process.env.APPROVAL_READ_ONLY ?? "0";
+if (approvalReadOnly !== "0" && approvalReadOnly !== "1") {
+  throw new Error("APPROVAL_READ_ONLY must be 0 or 1.");
+}
+backend.householdGroupApi.addEnvironment("APPROVAL_READ_ONLY", approvalReadOnly);
 backend.householdGroupApi.addEnvironment("APPROVAL_REQUEST_TABLE_NAME", ApprovalRequest.tableName);
 backend.householdGroupApi.addEnvironment("APPROVAL_HISTORY_TABLE_NAME", ApprovalHistory.tableName);
 householdGroupLambda.addToRolePolicy(

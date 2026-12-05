@@ -1,7 +1,6 @@
 import "../config/amplifyInit";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { generateClient } from "aws-amplify/data";
 import { useCallback, useRef, useState } from "react";
 import {
   Alert,
@@ -17,7 +16,7 @@ import type { RootStackParamList } from "../navigation/RootNavigator";
 
 import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
-const client = generateClient<Schema>();
+import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ApprovalList">;
 
@@ -34,8 +33,7 @@ export default function ApprovalList({ navigation }: Props) {
       const { group, items: expenses } = await listSelectedGroupExpenses();
       if (request === requestId.current && group && canReviewGroupExpenses(group.role)) {
         setItems(expenses.filter(
-          (item) => item.hasPendingApprovalRequest ||
-            (!item.hasApprovalRequestHistory && (!item.approvalStatus || item.approvalStatus === "pending")),
+          (item) => item.approvalState === "PENDING" || item.approvalState === "LEGACY_PENDING",
         ));
       }
     } catch (error) {
@@ -49,24 +47,6 @@ export default function ApprovalList({ navigation }: Props) {
       }
     }
   }, []);
-
-  const reviewExpense = async (id: string, decision: "approved" | "rejected") => {
-    try {
-      const { data, errors } = await client.mutations.reviewGroupExpense(
-        { id, decision },
-        { authMode: "userPool" },
-      );
-      if (errors?.length || data !== id) {
-        throw new Error("支出の承認状態を変更できませんでした。");
-      }
-
-      Alert.alert("完了", decision === "approved" ? "承認しました" : "却下しました");
-    } catch (error) {
-      console.error("[ApprovalList] review error:", error);
-      Alert.alert("エラー", "支出の承認状態を変更できませんでした。");
-    }
-    await fetchPendingExpenses();
-  };
 
   const formatAmount = (amount: number) => {
     return new Intl.NumberFormat("ja-JP", {
@@ -146,30 +126,9 @@ export default function ApprovalList({ navigation }: Props) {
                 <Text>{item.description ?? ""}</Text>
               </View>
 
-              {item.hasPendingApprovalRequest ? (
-                <Text style={{ marginTop: 12 }}>承認待ちの申請があります。</Text>
-              ) : (
-                <View style={styles.buttonRow}>
-                  <Button
-                    mode="contained"
-                    onPress={() => reviewExpense(item.id, "approved")}
-                    buttonColor="#4f6f5f"
-                    textColor="#ffffff"
-                    style={styles.button}
-                  >
-                    承認
-                  </Button>
-
-                  <Button
-                    mode="contained"
-                    onPress={() => reviewExpense(item.id, "rejected")}
-                    buttonColor="#6f5f5f"
-                    textColor="#ffffff"
-                    style={styles.button}
-                  >
-                    却下
-                  </Button>
-                </View>
+              <Text style={{ marginTop: 12 }}>{formatExpenseApprovalState(item.approvalState)}</Text>
+              {item.approvalState === "LEGACY_PENDING" && (
+                <Text>作成者が支出詳細から新方式で申請すると、承認・却下できます。</Text>
               )}
 
               <Button
@@ -181,7 +140,7 @@ export default function ApprovalList({ navigation }: Props) {
                 }
                 style={{ marginTop: 12 }}
               >
-                {item.hasPendingApprovalRequest ? "申請内容・履歴を確認" : "詳細を確認"}
+                {item.approvalState === "PENDING" ? "申請内容・履歴を確認" : "詳細を確認"}
               </Button>
             </Card.Content>
           </Card>
@@ -214,13 +173,5 @@ const styles = StyleSheet.create({
   },
   memoArea: {
     marginTop: 10,
-  },
-  buttonRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 18,
-  },
-  button: {
-    flex: 1,
   },
 });

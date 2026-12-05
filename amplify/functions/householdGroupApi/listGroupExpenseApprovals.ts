@@ -4,6 +4,7 @@ import { canReviewGroupExpenses } from "../../data/expenseReviewRoles";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
 import { dynamo } from "./dynamo";
+import { readExpenseApprovalStates } from "./expenseApprovalState";
 
 export const APPROVAL_TRANSACTION_INDEX = "approvalRequestsByTransaction";
 
@@ -12,6 +13,7 @@ export async function listGroupExpenseApprovals(
     { transactionId, beforeRequestedAt, beforeRequestId }: Schema["listGroupExpenseApprovals"]["args"],
     issuer: string,
     tables: { membership: string; group: string; transaction: string; request: string; history: string },
+    approvalReadOnly: boolean,
 ) {
     const userId = requireCognitoUserId(identity, issuer);
     if (!transactionId.trim() || Boolean(beforeRequestedAt) !== Boolean(beforeRequestId)) {
@@ -82,6 +84,10 @@ export async function listGroupExpenseApprovals(
             };
         }));
 
+    const [approvalState] = await readExpenseApprovalStates([{
+        id: transactionId, groupId, approvalStatus, activeApprovalRequestId,
+        latestApprovalRequestId: expense.latestApprovalRequestId,
+    }], tables.request);
     const currentMembership = await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
     const mayReview = canReviewGroupExpenses(currentMembership.role);
     if (!isCreator && !mayReview) {
@@ -94,9 +100,11 @@ export async function listGroupExpenseApprovals(
         items,
         nextRequestedAt: page.LastEvaluatedKey?.requestedAt,
         nextRequestId: page.LastEvaluatedKey?.requestId,
-        submitVersion: canSubmit ? updatedAt : undefined,
-        reviewRequestId: mayReview ? activeApprovalRequestId : undefined,
+        submitVersion: !approvalReadOnly && canSubmit ? updatedAt : undefined,
+        reviewRequestId: !approvalReadOnly && mayReview ? activeApprovalRequestId : undefined,
         hasPendingRequest: Boolean(activeApprovalRequestId),
         approvalStatus,
+        approvalState,
+        approvalReadOnly,
     };
 }
