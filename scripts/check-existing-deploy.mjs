@@ -5,6 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 
 const stack = "amplify-expensetrackerapp-satouhiroshi-sandbox-5a2597929c";
 const tableType = "Custom::AmplifyDynamoDBTable";
+const approvalTableAdditions = new Map([
+    ["data7552DF31/amplifyDataApprovalRequestNestedStackApprovalRequestNestedStackResourceF7FCC24D/ApprovalRequestTable", "ApprovalRequest"],
+    ["data7552DF31/amplifyDataApprovalHistoryNestedStackApprovalHistoryNestedStackResource62E55D84/ApprovalHistoryTable", "ApprovalHistory"],
+]);
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 function collect(template, parents, resources, readNested) {
@@ -77,8 +81,16 @@ function ordered(entries) {
     return [...entries].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 
+function hasTableSafeguards(properties) {
+    return properties?.allowDestructiveGraphqlSchemaUpdates === false &&
+        properties.replaceTableUponGsiUpdate === false &&
+        properties.deletionProtectionEnabled === true;
+}
+
 function inspect(before, after) {
     const failures = [];
+    const additions = [];
+    const transaction = [...before].find(([id]) => id.endsWith("/TransactionTable"))?.[1];
     const tables = [...after].filter(([, resource]) => resource.Type === tableType);
     if (!tables.some(([id]) => id.endsWith("/TransactionTable")) ||
         ![...after.values()].some((resource) => resource.Type === "AWS::Lambda::Function")) {
@@ -88,6 +100,25 @@ function inspect(before, after) {
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
+        if (!current && next?.Type === tableType && approvalTableAdditions.has(id)) {
+            const model = approvalTableAdditions.get(id);
+            const proposed = next.Properties;
+            const source = transaction?.Properties;
+            const nameParts = source?.tableName?.["Fn::Join"]?.[1];
+            const expectedName = nameParts?.length === 3 && nameParts[0] === "Transaction-" &&
+                nameParts[1]?.Ref && nameParts[2] === "-NONE"
+                ? { "Fn::Join": ["", [`${model}-`, nameParts[1], "-NONE"]] }
+                : null;
+            if (!expectedName || !source.ServiceToken ||
+                !isDeepStrictEqual(proposed?.tableName, expectedName) ||
+                !isDeepStrictEqual(proposed.ServiceToken, source.ServiceToken) ||
+                !hasTableSafeguards(proposed)) {
+                failures.push(`${id}: approved addition has an unexpected table name, provider or safeguards.`);
+            } else {
+                additions.push(model);
+            }
+            continue;
+        }
         if (!current || !next || current.Type !== next.Type) {
             failures.push(`${id}: protected resource added, removed or changed type.`);
             continue;
@@ -96,9 +127,7 @@ function inspect(before, after) {
         const old = current.Properties;
         const proposed = next.Properties;
         if (next.Type === tableType) {
-            if (proposed.allowDestructiveGraphqlSchemaUpdates !== false ||
-                proposed.replaceTableUponGsiUpdate !== false ||
-                proposed.deletionProtectionEnabled !== true) {
+            if (!hasTableSafeguards(proposed)) {
                 failures.push(`${id}: destructive updates, GSI replacement or deletion protection settings are unsafe or unknown.`);
             }
             for (const key of ["attributeDefinitions", "globalSecondaryIndexes"]) {
@@ -106,7 +135,12 @@ function inspect(before, after) {
                     failures.push(`${id}: ${key} changed; review separately from routine deployment.`);
                 }
             }
-            for (const key of ["tableName", "keySchema", "ServiceToken"]) {
+            for (const key of ["DeletionPolicy", "UpdateReplacePolicy", "Condition"]) {
+                if (!isDeepStrictEqual(current[key], next[key])) {
+                    failures.push(`${id}: ${key} changed.`);
+                }
+            }
+            for (const key of ["tableName", "keySchema", "ServiceToken", "localSecondaryIndexes"]) {
                 if (!isDeepStrictEqual(old[key], proposed[key])) {
                     failures.push(`${id}: ${key} changed.`);
                 }
@@ -115,7 +149,7 @@ function inspect(before, after) {
             failures.push(`${id}: DynamoDB or table provider definition changed.`);
         }
     }
-    return failures;
+    return { failures, additions };
 }
 
 try {
@@ -124,8 +158,9 @@ try {
         throw new Error("Usage: node scripts/check-existing-deploy.mjs <candidate-cdk.out> [--baseline <baseline-cdk.out>]");
     }
     const after = synthesized(candidate);
-    const failures = inspect(baseline ? synthesized(baseline) : deployed(), after);
+    const { failures, additions } = inspect(baseline ? synthesized(baseline) : deployed(), after);
     if (failures.length) throw new Error(failures.join("\n"));
+    if (additions.length) console.log(`Allowed new tables: ${additions.join(", ")}.`);
     console.log("PASS: table identity, keys, indexes and provider are unchanged; deletion and replacement safeguards are enabled in the candidate.");
 } catch (error) {
     console.error(`STOP: ${error.message}`);
