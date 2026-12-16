@@ -19,11 +19,11 @@ export async function updateGroupExpense(
         TableName: tables.transaction,
         Key: key,
         ConsistentRead: true,
-        ProjectionExpression: "groupId, createdByUserId, #type, updatedAt",
+        ProjectionExpression: "groupId, createdByUserId, #type, deletedAt, updatedAt",
         ExpressionAttributeNames: { "#type": "type" },
     }));
 
-    if (!expense || expense.type !== "expense" || expense.createdByUserId !== userId) {
+    if (!expense || expense.deletedAt !== undefined || expense.type !== "expense" || expense.createdByUserId !== userId) {
         throw new Error("Unauthorized.");
     }
 
@@ -52,7 +52,7 @@ export async function updateGroupExpense(
                     TableName: tables.transaction,
                     Key: key,
                     UpdateExpression: `SET ${updates}`,
-                    ConditionExpression: "groupId = :groupId AND createdByUserId = :userId AND #type = :expense AND #updatedAt = :expectedUpdatedAt",
+                    ConditionExpression: "attribute_not_exists(deletedAt) AND groupId = :groupId AND createdByUserId = :userId AND #type = :expense AND #updatedAt = :expectedUpdatedAt",
                     ExpressionAttributeNames: { ...names, "#type": "type" },
                     ExpressionAttributeValues: {
                         ...values,

@@ -96,6 +96,7 @@ const schema = a
             description: a.string(),
             receiptImage: a.string(),
             editVersion: a.datetime(),
+            deleteVersion: a.datetime(),
             approvalState: a.ref("GroupExpenseApprovalState").required(),
             canViewApprovalHistory: a.boolean(),
         }),
@@ -189,6 +190,13 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        deleteGroupExpense: a
+            .mutation()
+            .arguments({ id: a.id().required(), expectedUpdatedAt: a.datetime().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         updateGroupExpense: a
             .mutation()
             .arguments({
@@ -272,8 +280,8 @@ const schema = a
             ])
             .authorization((allow) => [allow.authenticated().to(["read"])]),
 
-        ApprovalRequestStatus: a.enum(["PENDING", "APPROVED", "REJECTED", "SUPERSEDED"]),
-        ApprovalHistoryAction: a.enum(["SUBMITTED", "APPROVED", "REJECTED", "SUPERSEDED"]),
+        ApprovalRequestStatus: a.enum(["PENDING", "APPROVED", "REJECTED", "SUPERSEDED", "CANCELLED"]),
+        ApprovalHistoryAction: a.enum(["SUBMITTED", "APPROVED", "REJECTED", "SUPERSEDED", "CANCELLED"]),
         ApprovalActorRole: a.enum(["OWNER", "ADMIN", "APPROVER", "MEMBER"]),
 
         // Each submission gets its own ID. The submission mutation will claim one

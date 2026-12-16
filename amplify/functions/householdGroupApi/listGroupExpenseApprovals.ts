@@ -24,10 +24,10 @@ export async function listGroupExpenseApprovals(
         TableName: tables.transaction,
         Key: { id: transactionId },
         ConsistentRead: true,
-        ProjectionExpression: "#type, groupId, createdByUserId, updatedAt, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
+        ProjectionExpression: "#type, deletedAt, groupId, createdByUserId, updatedAt, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
-    if (!expense || expense.type !== "expense") {
+    if (!expense || expense.deletedAt !== undefined || expense.type !== "expense") {
         throw new Error("Unauthorized.");
     }
 

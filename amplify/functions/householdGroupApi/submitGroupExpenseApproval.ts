@@ -21,10 +21,10 @@ export async function submitGroupExpenseApproval(
         TableName: tables.transaction,
         Key: { id: transactionId },
         ConsistentRead: true,
-        ProjectionExpression: "#type, groupId, createdByUserId, updatedAt, title, amount",
+        ProjectionExpression: "#type, deletedAt, groupId, createdByUserId, updatedAt, title, amount",
         ExpressionAttributeNames: { "#type": "type" },
     }));
-    if (!expense || expense.type !== "expense" || expense.createdByUserId !== userId ||
+    if (!expense || expense.deletedAt !== undefined || expense.type !== "expense" || expense.createdByUserId !== userId ||
         typeof expense.groupId !== "string" || !expense.groupId) {
         throw new Error("Unauthorized.");
     }
@@ -56,7 +56,7 @@ export async function submitGroupExpenseApproval(
                     TableName: tables.transaction,
                     Key: { id: transactionId },
                     UpdateExpression: "SET activeApprovalRequestId = :requestId, latestApprovalRequestId = :requestId",
-                    ConditionExpression: "attribute_not_exists(activeApprovalRequestId) AND " +
+                    ConditionExpression: "attribute_not_exists(deletedAt) AND attribute_not_exists(activeApprovalRequestId) AND " +
                         "#type = :expense AND groupId = :groupId AND createdByUserId = :userId AND " +
                         "updatedAt = :version AND (attribute_not_exists(approvalStatus) OR " +
                         "approvalStatus IN (:pending, :rejected, :empty, :null))",

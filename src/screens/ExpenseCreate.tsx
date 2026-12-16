@@ -58,6 +58,8 @@ function ExpenseForm({ route }: Props) {
     const [imageUri, setImageUri] = useState<string | null>(null); //今回新しく選択・撮影したローカル画像の表示用
 
     const [loading, setLoading] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const deleteInFlight = useRef(false);
     const [paymentMethod, setPaymentMethod] = useState("現金");
     const [transactionDate, setTransactionDate] = useState<string>(
         new Date().toISOString(),
@@ -401,9 +403,49 @@ function ExpenseForm({ route }: Props) {
     // -----------------------------
     // 登録
     // -----------------------------
+    const confirmDelete = () => {
+        const deleteVersion = loadedExpense?.deleteVersion;
+        if (!expenseId || !deleteVersion || loading || deleteInFlight.current) return;
+
+        Alert.alert(
+            "この支出を削除しますか？",
+            "保存済みの支出が一覧から消えます。承認待ちの申請がある場合は取り消されます。",
+            [
+                { text: "キャンセル", style: "cancel" },
+                {
+                    text: "削除する",
+                    style: "destructive",
+                    onPress: async () => {
+                        if (deleteInFlight.current) return;
+                        deleteInFlight.current = true;
+                        setDeleting(true);
+                        try {
+                            const { data, errors } = await client.mutations.deleteGroupExpense(
+                                { id: expenseId, expectedUpdatedAt: deleteVersion },
+                                { authMode: "userPool" },
+                            );
+                            if (errors?.length || data !== expenseId) throw new Error("Expense deletion failed.");
+                            if (navigation.isFocused()) {
+                                if (navigation.canGoBack()) navigation.goBack();
+                                else navigation.reset({ index: 0, routes: [{ name: "ExpenseList" }] });
+                            }
+                        } catch {
+                            if (navigation.isFocused()) {
+                                Alert.alert("削除できませんでした", "支出を開き直し、最新の状態と権限を確認してください。");
+                            }
+                        } finally {
+                            deleteInFlight.current = false;
+                            setDeleting(false);
+                        }
+                    },
+                },
+            ],
+        );
+    };
+
     const onCreate = async () => {
         try {
-            if ((expenseId && !editVersion) || !validateForm()) {
+            if (loading || deleteInFlight.current || (expenseId && !editVersion) || !validateForm()) {
                 return;
             }
             const amountValue = Number(amount.replace(/,/g, ""));
@@ -949,7 +991,7 @@ function ExpenseForm({ route }: Props) {
                         <Button
                             mode="contained"
                             onPress={onCreate}
-                            disabled={!canSave || loading}
+                            disabled={!canSave || loading || deleting}
                             buttonColor="#4f5f6f"
                             textColor="#ffffff"
                             contentStyle={{
@@ -973,6 +1015,18 @@ function ExpenseForm({ route }: Props) {
                 loadedExpense.canViewApprovalHistory
                     ? <ExpenseApprovalPanel transactionId={expenseId} initialState={loadedExpense.approvalState} />
                     : <Text style={{ marginTop: 16 }}>支出の承認状態：{formatExpenseApprovalState(loadedExpense.approvalState)}</Text>
+            )}
+            {expenseId && loadedExpense?.deleteVersion && (
+                <Button
+                    mode="outlined"
+                    textColor="#b3261e"
+                    style={{ marginTop: 16 }}
+                    disabled={loading || deleting}
+                    loading={deleting}
+                    onPress={confirmDelete}
+                >
+                    この支出を削除
+                </Button>
             )}
         </ScrollView>
     );

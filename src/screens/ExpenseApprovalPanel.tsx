@@ -14,6 +14,7 @@ const labels = {
     SUBMITTED: "申請",
     APPROVED: "承認",
     REJECTED: "却下",
+    CANCELLED: "取消",
     SUPERSEDED: "支出の変更により申請終了",
 };
 type Page = Schema["GroupExpenseApprovalPage"]["type"];

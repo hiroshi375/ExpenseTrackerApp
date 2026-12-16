@@ -1,3 +1,4 @@
+import { deleteGroupExpense } from "./deleteGroupExpense";
 import { listGroupExpenseApprovals } from "./listGroupExpenseApprovals";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership } from "./authorization";
@@ -21,6 +22,7 @@ type ReceiptUploadEvent = Parameters<Schema["prepareReceiptUpload"]["functionHan
 type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
 type ListApprovalsEvent = Parameters<Schema["listGroupExpenseApprovals"]["functionHandler"]>[0];
 type SubmitApprovalEvent = Parameters<Schema["submitGroupExpenseApproval"]["functionHandler"]>[0];
+type DeleteExpenseEvent = Parameters<Schema["deleteGroupExpense"]["functionHandler"]>[0];
 type DecideApprovalEvent = Parameters<Schema["decideGroupExpenseApproval"]["functionHandler"]>[0];
 
 type ListExpenseEvent = Parameters<Schema["listGroupExpenses"]["functionHandler"]>[0];
@@ -37,6 +39,7 @@ type ResolverEvent =
     | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
     | (Pick<ListApprovalsEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenseApprovals" })
     | (Pick<SubmitApprovalEvent, "identity" | "arguments"> & { fieldName: "submitGroupExpenseApproval" })
+    | (Pick<DeleteExpenseEvent, "identity" | "arguments"> & { fieldName: "deleteGroupExpense" })
     | (Pick<DecideApprovalEvent, "identity" | "arguments"> & { fieldName: "decideGroupExpenseApproval" })
     | (Pick<ListExpenseEvent, "identity" | "arguments"> & { fieldName: "listGroupExpenses" })
     | (Pick<RenameGroupEvent, "identity" | "arguments"> & { fieldName: "renameHouseholdGroup" })
@@ -77,6 +80,7 @@ export const handler = async (event: ResolverEvent) => {
         event.fieldName === "getGroupExpense" ||
         event.fieldName === "listGroupExpenseApprovals" ||
         event.fieldName === "submitGroupExpenseApproval" ||
+        event.fieldName === "deleteGroupExpense" ||
         event.fieldName === "decideGroupExpenseApproval" ||
         event.fieldName === "listGroupExpenses" ||
         event.fieldName === "createGroupExpense" ||
@@ -103,7 +107,8 @@ export const handler = async (event: ResolverEvent) => {
         }
         if (event.fieldName === "getGroupExpense" || event.fieldName === "listGroupExpenses" ||
             event.fieldName === "listGroupExpenseApprovals" ||
-            event.fieldName === "submitGroupExpenseApproval" || event.fieldName === "decideGroupExpenseApproval") {
+            event.fieldName === "submitGroupExpenseApproval" || event.fieldName === "decideGroupExpenseApproval" ||
+            event.fieldName === "deleteGroupExpense") {
             const { APPROVAL_REQUEST_TABLE_NAME, APPROVAL_HISTORY_TABLE_NAME } = process.env;
             if (!APPROVAL_REQUEST_TABLE_NAME || !APPROVAL_HISTORY_TABLE_NAME) {
                 throw new Error("Approval storage is not configured.");
@@ -122,6 +127,9 @@ export const handler = async (event: ResolverEvent) => {
             }
             if (approvalReadOnly) {
                 throw new Error("Approval writes are temporarily disabled.");
+            }
+            if (event.fieldName === "deleteGroupExpense") {
+                return deleteGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
             }
             if (event.fieldName === "decideGroupExpenseApproval") {
                 return decideGroupExpenseApproval(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);

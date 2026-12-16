@@ -36,7 +36,7 @@ export async function listGroupExpenses(
             [tables.transaction]: {
                 Keys: keys,
                 ConsistentRead: true,
-                ProjectionExpression: "id, groupId, #type, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId",
+                ProjectionExpression: "id, groupId, #type, deletedAt, userId, title, amount, paymentMethod, transactionDate, storeName, receiptImage, approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId",
                 ExpressionAttributeNames: { "#type": "type" },
             },
         },
@@ -46,7 +46,7 @@ export async function listGroupExpenses(
     }
 
     const expenses = (result.Responses?.[tables.transaction] ?? [])
-        .filter((item) => item.groupId === groupId && item.type === "expense");
+        .filter((item) => item.groupId === groupId && item.type === "expense" && item.deletedAt === undefined);
     const approvalStates = await readExpenseApprovalStates(expenses.map((item) => ({
         id: item.id,
         groupId,

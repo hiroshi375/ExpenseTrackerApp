@@ -45,10 +45,10 @@ export async function decideGroupExpenseApproval(
         TableName: tables.transaction,
         Key: { id: transactionId },
         ConsistentRead: true,
-        ProjectionExpression: "#type, groupId, updatedAt, activeApprovalRequestId",
+        ProjectionExpression: "#type, deletedAt, groupId, updatedAt, activeApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
-    if (!expense || expense.type !== "expense" ||
+    if (!expense || expense.deletedAt !== undefined || expense.type !== "expense" ||
         expense.groupId !== groupId || expense.activeApprovalRequestId !== requestId) {
         throw new Error("Approval request no longer matches this expense.");
     }
@@ -75,7 +75,7 @@ export async function decideGroupExpenseApproval(
                     UpdateExpression: superseded
                         ? "REMOVE activeApprovalRequestId"
                         : "SET approvalStatus = :decision, updatedAt = :updatedAt REMOVE activeApprovalRequestId",
-                    ConditionExpression: "#type = :expense AND groupId = :groupId AND " +
+                    ConditionExpression: "attribute_not_exists(deletedAt) AND #type = :expense AND groupId = :groupId AND " +
                         "activeApprovalRequestId = :requestId AND updatedAt = :version",
                     ExpressionAttributeNames: { "#type": "type" },
                     ExpressionAttributeValues: {

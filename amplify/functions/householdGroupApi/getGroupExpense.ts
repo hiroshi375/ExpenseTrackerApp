@@ -5,6 +5,7 @@ import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
 import { dynamo } from "./dynamo";
+import { canDeleteExpense } from "./expenseWrite";
 import { readExpenseApprovalStates } from "./expenseApprovalState";
 
 export async function getGroupExpense(
@@ -22,11 +23,11 @@ export async function getGroupExpense(
         TableName: tables.transaction,
         Key: { id },
         ConsistentRead: true,
-        ProjectionExpression: "id, groupId, #type, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
+        ProjectionExpression: "id, groupId, #type, deletedAt, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
 
-    if (!expense || expense.type !== "expense") {
+    if (!expense || expense.deletedAt !== undefined || expense.type !== "expense") {
         throw new Error("Unauthorized.");
     }
 
@@ -41,11 +42,15 @@ export async function getGroupExpense(
     const { userId, role } = await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
 
     const { title, amount, paymentMethod, transactionDate, storeName, description, receiptImage } = expense;
-    const editVersion = expense.createdByUserId === userId &&
-        typeof expense.updatedAt === "string" && Number.isFinite(Date.parse(expense.updatedAt))
+    const version = typeof expense.updatedAt === "string" && Number.isFinite(Date.parse(expense.updatedAt))
         ? expense.updatedAt
         : null;
-    return { id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, editVersion, approvalState,
+    return {
+        id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalState,
+        editVersion: expense.createdByUserId === userId ? version : null,
+        deleteVersion: process.env.APPROVAL_READ_ONLY !== "1" && canDeleteExpense(expense, userId, role)
+            ? version
+            : null,
         canViewApprovalHistory: expense.createdByUserId === userId || canReviewGroupExpenses(role),
     };
 }

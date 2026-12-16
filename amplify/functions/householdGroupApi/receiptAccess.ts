@@ -30,10 +30,10 @@ async function loadExpenseReceipt(expenseId: string, table: string) {
         TableName: table,
         Key: { id: expenseId },
         ConsistentRead: true,
-        ProjectionExpression: "#type, groupId, createdByUserId, receiptImage",
+        ProjectionExpression: "#type, deletedAt, groupId, createdByUserId, receiptImage",
         ExpressionAttributeNames: { "#type": "type" },
     }));
-    if (!Item || Item.type !== "expense") throw new Error("Unauthorized.");
+    if (!Item || Item.deletedAt !== undefined || Item.type !== "expense") throw new Error("Unauthorized.");
     return Item;
 }
 

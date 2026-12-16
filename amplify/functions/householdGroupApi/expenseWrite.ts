@@ -53,3 +53,13 @@ export function activeMembershipConditions(
         },
     ];
 }
+
+export function canDeleteExpense(
+    expense: { createdByUserId?: unknown; approvalStatus?: unknown },
+    userId: string,
+    role: string,
+) {
+    const { approvalStatus } = expense;
+    return role === "OWNER" || (expense.createdByUserId === userId &&
+        (approvalStatus == null || approvalStatus === "" || approvalStatus === "pending" || approvalStatus === "rejected"));
+}
