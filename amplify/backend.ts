@@ -29,8 +29,26 @@ Aspects.of(backend.stack).add({
   },
 }, { priority: 1000 });
 
-const { GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
+const { Category, GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
+
+backend.householdGroupApi.addEnvironment("CATEGORY_TABLE_NAME", Category.tableName);
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:PutItem", "dynamodb:UpdateItem"],
+  resources: [Category.tableArn],
+  conditions: {
+    StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" },
+  },
+}));
+
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:Scan"],
+  resources: [Category.tableArn],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:ConditionCheckItem"],
+  resources: [Category.tableArn],
+}));
 
 const receiptBucket = backend.storage.resources.bucket;
 backend.householdGroupApi.addEnvironment("RECEIPT_BUCKET", receiptBucket.bucketName);

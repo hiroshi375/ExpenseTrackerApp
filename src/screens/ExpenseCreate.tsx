@@ -1,5 +1,5 @@
 import "../config/amplifyInit";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type {
     NativeStackNavigationProp,
     NativeStackScreenProps,
@@ -8,7 +8,7 @@ import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Image, ScrollView, View } from "react-native";
 import {
     ActivityIndicator,
@@ -25,6 +25,8 @@ import { canUseReceiptOcr } from "../config/amplifyConfig";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
+import { useGroupCategories } from "../services/useGroupCategories";
+import CategoryPicker from "./CategoryPicker";
 import ExpenseApprovalPanel from "./ExpenseApprovalPanel";
 import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
@@ -67,6 +69,23 @@ function ExpenseForm({ route }: Props) {
     const [open, setOpen] = useState(false);
     const [paymentMenuVisible, setPaymentMenuVisible] = useState(false);
     const [loadedExpense, setLoadedExpense] = useState<Schema["GroupExpenseDetail"]["type"] | null>(null);
+    const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+    const [categoryId, setCategoryId] = useState<string>();
+    const categoryGroupId = expenseId ? loadedExpense?.groupId : selectedGroupId;
+    const categories = useGroupCategories(categoryGroupId);
+
+    useFocusEffect(useCallback(() => {
+        if (expenseId) return;
+        let active = true;
+        getCurrentHouseholdGroupId().then(
+            (groupId) => { if (active) setSelectedGroupId(groupId); },
+            () => { if (active) setSelectedGroupId(null); },
+        );
+        return () => { active = false; };
+    }, [expenseId]));
+    useEffect(() => {
+        if (!expenseId) setCategoryId(undefined);
+    }, [expenseId, selectedGroupId]);
     const [loadFailed, setLoadFailed] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [receiptImageUrl, setReceiptImageUrl] = useState(""); // 編集時に既存データから読み込んだS3に保存された画像のURL表示用
@@ -462,6 +481,12 @@ function ExpenseForm({ route }: Props) {
                 return;
             }
 
+            if (!expenseId && categoryId && groupId !== categoryGroupId) {
+                Alert.alert("家計簿グループ", "使用するグループが変わりました。カテゴリを選び直してください。");
+                setSelectedGroupId(groupId);
+                return;
+            }
+
             // 編集時に画像を変更しない場合、サーバー側で現在の参照を保持する。
             const changedReceiptPath =
                 newReceiptImagePath || (imageUri ? await uploadReceiptImage(imageUri, await resolveReceiptTarget(groupId)) : "");
@@ -481,6 +506,7 @@ function ExpenseForm({ route }: Props) {
                         storeName,
                         description,
                         receiptImage: changedReceiptPath || undefined,
+                        categoryId,
                     },
                     {
                         authMode: "userPool",
@@ -500,6 +526,7 @@ function ExpenseForm({ route }: Props) {
                         storeName,
                         description,
                         receiptImage: changedReceiptPath || undefined,
+                        categoryId,
                     },
                     {
                         authMode: "userPool",
@@ -552,6 +579,7 @@ function ExpenseForm({ route }: Props) {
                 setDescription(item.description ?? "");
                 setTransactionDate(new Date(item.transactionDate).toISOString());
                 setLoadedExpense(item);
+                setCategoryId(undefined);
 
                 if (item.receiptImage) {
                     try {
@@ -711,6 +739,13 @@ function ExpenseForm({ route }: Props) {
                             </Text>
                         </View>
                     )}
+
+                    <CategoryPicker
+                        items={categories.items}
+                        value={categoryId ?? loadedExpense?.categoryId}
+                        onChange={readOnlyExpense ? undefined : setCategoryId}
+                    />
+                    {categories.failed && <Button onPress={categories.reload}>カテゴリを再取得</Button>}
 
                     <TextInput
                         label="件名"

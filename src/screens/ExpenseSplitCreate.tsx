@@ -1,12 +1,15 @@
 import "../config/amplifyInit";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { generateClient } from "aws-amplify/data";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, ScrollView } from "react-native";
 import { Button, Card, Text, TextInput } from "react-native-paper";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
+
+import { useGroupCategories } from "../services/useGroupCategories";
+import CategoryPicker from "./CategoryPicker";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseSplitCreate">;
 
@@ -16,7 +19,20 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   const { receiptImagePath, storeName, paymentMethod, transactionDate, items } =
     route.params;
 
-  const [rows, setRows] = useState(items);
+  const [rows, setRows] = useState(() => items.map(({ categoryId, ...item }, index) => ({
+    ...item, key: index, categoryHint: categoryId, categoryId: "default",
+  })));
+  const [groupId, setGroupId] = useState(route.params.groupId ?? null);
+  const categories = useGroupCategories(groupId);
+  useEffect(() => {
+    if (route.params.groupId) return;
+    let active = true;
+    getCurrentHouseholdGroupId().then(
+      (id) => { if (active) setGroupId(id); },
+      () => { if (active) setGroupId(null); },
+    );
+    return () => { active = false; };
+  }, [route.params.groupId]);
   const [loading, setLoading] = useState(false);
   const saving = useRef(false);
 
@@ -57,7 +73,6 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
 
       setLoading(true);
 
-      const groupId = route.params.groupId ?? await getCurrentHouseholdGroupId();
       if (!groupId) {
         Alert.alert("家計簿グループ", "家計簿グループ管理で使用するグループを選択してください。");
         return;
@@ -69,7 +84,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
           items: rows.map((row) => ({
             title: row.title,
             amount: row.amount,
-            categoryId: row.categoryId,
+            selectedCategoryId: row.categoryId,
             description: row.description,
           })),
           paymentMethod: selectedPaymentMethod,
@@ -99,8 +114,10 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         レシート明細を確認し、必要に応じて修正してください。
       </Text>
 
+      {categories.failed && <Button onPress={categories.reload}>カテゴリを再取得</Button>}
+
       {rows.map((row, index) => (
-        <Card key={index} style={{ marginBottom: 12 }}>
+        <Card key={row.key} style={{ marginBottom: 12 }}>
           <Card.Content>
             <Text>明細 {index + 1}</Text>
 
@@ -128,6 +145,9 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
               mode="outlined"
               style={{ marginTop: 8 }}
             />
+
+            <CategoryPicker items={categories.items} value={row.categoryId}
+              categoryHint={row.categoryHint} onChange={(id) => updateRow(index, "categoryId", id)} />
 
             <Button
               mode="outlined"

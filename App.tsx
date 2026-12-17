@@ -1,7 +1,9 @@
 import "./src/config/amplifyInit";
 
-import { withAuthenticator } from "@aws-amplify/ui-react-native";
+import { Authenticator, withAuthenticator } from "@aws-amplify/ui-react-native";
 import { I18n } from "aws-amplify/utils";
+import type { ComponentProps } from "react";
+import { Platform } from "react-native";
 import { Provider as PaperProvider } from "react-native-paper";
 
 import RootNavigator from "./src/navigation/RootNavigator";
@@ -57,4 +59,28 @@ function App() {
     );
 }
 
-export default withAuthenticator(App);
+function AndroidSignIn(props: ComponentProps<typeof Authenticator.SignIn>) {
+    const fields = props.fields?.map((field: { name: string; type?: string }) => {
+        if (field.name === "password" || field.type === "password") {
+            return {
+                ...field,
+                autoComplete: "current-password" as const,
+                importantForAutofill: "yes" as const,
+            };
+        }
+        if (field.name === "username" || field.name === "email" || field.type === "email") {
+            return {
+                ...field,
+                autoComplete: "username" as const,
+                importantForAutofill: "yes" as const,
+            };
+        }
+        return field;
+    });
+    return <Authenticator.SignIn {...props} fields={fields} />;
+}
+
+export default withAuthenticator(
+    App,
+    Platform.OS === "android" ? { components: { SignIn: AndroidSignIn } } : undefined,
+);

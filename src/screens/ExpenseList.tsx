@@ -17,6 +17,8 @@ import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 
+import { formatCategoryLabel, type GroupCategoryItem } from "../services/categoryLabels";
+import { listGroupCategories } from "../services/groupCategoryService";
 import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
 import { formatExpenseApprovalState } from "./expenseApprovalLabels";
@@ -49,6 +51,8 @@ export default function ExpenseList({ navigation }: Props) {
     type ExpenseRow = Schema["GroupExpenseListItem"]["type"] & { userName: string };
     const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
     const [refreshing, setRefreshing] = useState(false);
+    const [categoryItems, setCategoryItems] = useState<GroupCategoryItem[] | null>(null);
+    const [groupId, setGroupId] = useState<string | null>(null);
     const [groupName, setGroupName] = useState<string | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [canApprove, setCanApprove] = useState(false);
@@ -58,6 +62,8 @@ export default function ExpenseList({ navigation }: Props) {
         const request = ++requestId.current;
         setExpenses([]);
         setGroupName(null);
+        setGroupId(null);
+        setCategoryItems(null);
         setCanApprove(false);
         setLoadFailed(false);
         setRefreshing(true);
@@ -65,13 +71,17 @@ export default function ExpenseList({ navigation }: Props) {
         try {
             const { userId } = await getCurrentUser();
             const { group, items } = await listSelectedGroupExpenses();
+            const categoryRequest = group ? listGroupCategories(group.groupId).catch(() => null) : null;
             const users = items.length
                 ? await client.models.User.list({ authMode: "userPool" })
                 : null;
             const userNames = new Map(users?.data.map((user) => [user.userId, user.username]));
+            const categoryResult = await categoryRequest;
             const currentUser = await getCurrentUser();
             if (request === requestId.current && userId === currentUser.userId) {
                 setGroupName(group?.name ?? null);
+                setGroupId(group?.groupId ?? null);
+                setCategoryItems(categoryResult?.items ?? null);
                 setCanApprove(group !== null && canReviewGroupExpenses(group.role));
                 setExpenses(items.map((item) => ({
                     ...item,
@@ -125,6 +135,8 @@ export default function ExpenseList({ navigation }: Props) {
                 requestId.current += 1;
                 setExpenses([]);
                 setGroupName(null);
+        setGroupId(null);
+        setCategoryItems(null);
                 setCanApprove(false);
             };
         }, [fetchExpenses]),
@@ -165,7 +177,13 @@ export default function ExpenseList({ navigation }: Props) {
     return (
         <View style={{ flex: 1 }}>
             {groupName !== null && (
-                <Text variant="titleMedium" style={{ margin: 10 }}>{groupName}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: 10 }}>
+                    <Text variant="titleMedium" style={{ flex: 1 }}>{groupName}</Text>
+                    {groupId && <Button compact icon="tag-outline"
+                        onPress={() => navigation.navigate("GroupCategoryManagement", { groupId, groupName })}>
+                        カテゴリ
+                    </Button>}
+                </View>
             )}
             <FlatList
                 ListEmptyComponent={refreshing ? null : (
@@ -215,6 +233,12 @@ export default function ExpenseList({ navigation }: Props) {
                                     {truncateText(item.storeName, 13)}
                                 </Text>
                             </View>
+
+                            <Text variant="bodySmall">
+                                {categoryItems || !item.categoryId || item.categoryId === "default"
+                                    ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
+                                    : "カテゴリ取得不可"}
+                            </Text>
 
                             {/* 2行目 */}
                             <View style={styles.row}>

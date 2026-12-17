@@ -17,6 +17,7 @@ import ExpenseList from "../screens/ExpenseList";
 import ExpenseSplitCreate from "../screens/ExpenseSplitCreate";
 import HouseholdGroupCreateScreen from "../screens/HouseholdGroupCreateScreen";
 import HouseholdGroupManagementScreen from "../screens/HouseholdGroupManagementScreen";
+import GroupCategoryManagementScreen from "../screens/GroupCategoryManagementScreen";
 import ReceiptCameraScreen from "../screens/ReceiptCameraScreen";
 
 const client = generateClient<Schema>();
@@ -41,6 +42,7 @@ export type RootStackParamList = {
           }
         | undefined;
     HouseholdGroupManagement: undefined;
+    GroupCategoryManagement: { groupId: string; groupName: string };
     HouseholdGroupCreate: undefined;
     ApprovalList: undefined;
     ExpenseSplitCreate: {
@@ -227,6 +229,11 @@ export default function RootNavigator() {
                     }}
                 />
 
+                <Stack.Screen
+                    name="GroupCategoryManagement"
+                    component={GroupCategoryManagementScreen}
+                    options={{ title: "カテゴリ管理" }}
+                />
                 <Stack.Screen
                     name="HouseholdGroupCreate"
                     component={HouseholdGroupCreateScreen}

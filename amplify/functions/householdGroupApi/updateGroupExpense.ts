@@ -1,3 +1,4 @@
+import { activeCategoryConditions, normalizeCategoryId } from "./groupCategories";
 import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership, requireCognitoUserId } from "./authorization";
@@ -10,7 +11,7 @@ export async function updateGroupExpense(
     identity: unknown,
     input: Schema["updateGroupExpense"]["args"],
     issuer: string,
-    tables: { membership: string; group: string; transaction: string },
+    tables: { membership: string; group: string; transaction: string; category: string },
 ) {
     const userId = requireCognitoUserId(identity, issuer);
     const details = normalizeExpenseDetails(input);
@@ -19,7 +20,7 @@ export async function updateGroupExpense(
         TableName: tables.transaction,
         Key: key,
         ConsistentRead: true,
-        ProjectionExpression: "groupId, createdByUserId, #type, deletedAt, updatedAt",
+        ProjectionExpression: "groupId, createdByUserId, #type, deletedAt, updatedAt, categoryId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
 
@@ -40,13 +41,16 @@ export async function updateGroupExpense(
     }
 
     const updatedAt = new Date(Math.max(Date.now(), previousTime + 1)).toISOString();
-    const entries = Object.entries({ ...details, updatedAt });
+    const newCategoryId = input.categoryId == null ? undefined : normalizeCategoryId(input.categoryId);
+    const categoryId = newCategoryId !== expense.categoryId ? newCategoryId : undefined;
+    const entries = Object.entries({ ...details, updatedAt, ...(categoryId && { categoryId }) });
     const names = Object.fromEntries(entries.map(([field]) => [`#${field}`, field]));
     const values = Object.fromEntries(entries.map(([field, value]) => [`:${field}`, value]));
     const updates = entries.map(([field]) => `#${field} = :${field}`).join(", ");
     await dynamo.send(new TransactWriteCommand({
         TransactItems: [
             ...activeMembershipConditions(tables, membership),
+            ...activeCategoryConditions(tables.category, membership.groupId, [categoryId]),
             {
                 Update: {
                     TableName: tables.transaction,

@@ -1,3 +1,4 @@
+import { activeCategoryConditions, normalizeCategoryId } from "./groupCategories";
 import { randomUUID } from "node:crypto";
 import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
@@ -13,7 +14,7 @@ export async function createGroupExpense(
     identity: unknown,
     input: ExpenseInput,
     issuer: string,
-    tables: { membership: string; group: string; transaction: string },
+    tables: { membership: string; group: string; transaction: string; category: string },
 ) {
     const membership = await requireActiveHouseholdMembership(
         identity,
@@ -30,7 +31,7 @@ export async function createGroupExpense(
         __typename: "Transaction",
         ...normalizeExpenseDetails(input),
         type: "expense",
-        categoryId: "default",
+        categoryId: normalizeCategoryId(input.categoryId),
         groupId,
         userId,
         createdByUserId: userId,
@@ -41,6 +42,7 @@ export async function createGroupExpense(
         ClientRequestToken: id,
         TransactItems: [
             ...activeMembershipConditions(tables, membership),
+            ...activeCategoryConditions(tables.category, groupId, [item.categoryId]),
             {
                 Put: {
                     TableName: tables.transaction,

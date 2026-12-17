@@ -1,3 +1,4 @@
+import { activeCategoryConditions, normalizeCategoryId } from "./groupCategories";
 import { randomUUID } from "node:crypto";
 import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
@@ -14,7 +15,7 @@ export async function createGroupExpenseSplit(
     identity: unknown,
     input: Schema["createGroupExpenseSplit"]["args"],
     issuer: string,
-    tables: { membership: string; group: string; transaction: string },
+    tables: { membership: string; group: string; transaction: string; category: string },
 ) {
     const membership = await requireActiveHouseholdMembership(
         identity,
@@ -47,7 +48,9 @@ export async function createGroupExpenseSplit(
             id: randomUUID(),
             __typename: "Transaction",
             type: "expense",
-            categoryId: line.categoryId?.trim() || "default",
+            // Older clients send free-form OCR text in categoryId. Only the dedicated
+            // selection field may be used as a reference to a managed category.
+            categoryId: normalizeCategoryId(line.selectedCategoryId),
             groupId,
             userId,
             createdByUserId: userId,
@@ -56,10 +59,16 @@ export async function createGroupExpenseSplit(
         };
     });
 
+    const categories = activeCategoryConditions(tables.category, groupId, records.map((item) => item.categoryId));
+    if (records.length + categories.length > MAX_SPLIT_ITEMS) {
+        throw new Error("明細数と使用するカテゴリの種類数の合計を98以下にしてください。");
+    }
+
     await dynamo.send(new TransactWriteCommand({
         ClientRequestToken: randomUUID(),
         TransactItems: [
             ...activeMembershipConditions(tables, membership),
+            ...categories,
             ...records.map((item) => ({
                 Put: {
                     TableName: tables.transaction,

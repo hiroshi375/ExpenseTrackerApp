@@ -1,3 +1,5 @@
+import { listGroupCategories, type ListCategoriesEvent } from "./groupCategories";
+import { manageGroupCategory, type CategoryEvent } from "./manageGroupCategory";
 import { deleteGroupExpense } from "./deleteGroupExpense";
 import { listGroupExpenseApprovals } from "./listGroupExpenseApprovals";
 import type { Schema } from "../../data/resource";
@@ -33,6 +35,8 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | CategoryEvent
+    | ListCategoriesEvent
     | (Pick<RecognizeEvent, "identity" | "arguments"> & { fieldName: "recognizeReceipt" })
     | (Pick<ReceiptUrlEvent, "identity" | "arguments"> & { fieldName: "getReceiptUrl" })
     | (Pick<ReceiptUploadEvent, "identity" | "arguments"> & { fieldName: "prepareReceiptUpload" })
@@ -54,6 +58,24 @@ export const handler = async (event: ResolverEvent) => {
         process.env;
     if (!COGNITO_ISSUER || !GROUP_MEMBER_TABLE_NAME || !HOUSEHOLD_GROUP_TABLE_NAME) {
         throw new Error("Household group authorization is not configured.");
+    }
+
+    if (
+        event.fieldName === "listGroupCategories" || event.fieldName === "createGroupCategory" || event.fieldName === "updateGroupCategory" ||
+        event.fieldName === "archiveGroupCategory" || event.fieldName === "restoreGroupCategory"
+    ) {
+        const category = process.env.CATEGORY_TABLE_NAME;
+        if (!category) {
+            throw new Error("Category storage is not configured.");
+        }
+        const categoryTables = {
+            membership: GROUP_MEMBER_TABLE_NAME,
+            group: HOUSEHOLD_GROUP_TABLE_NAME,
+            category,
+        };
+        return event.fieldName === "listGroupCategories"
+            ? listGroupCategories(event, COGNITO_ISSUER, categoryTables)
+            : manageGroupCategory(event, COGNITO_ISSUER, categoryTables);
     }
 
     if (event.fieldName === "renameHouseholdGroup") {
@@ -136,13 +158,16 @@ export const handler = async (event: ResolverEvent) => {
             }
             return submitGroupExpenseApproval(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
         }
+        const category = process.env.CATEGORY_TABLE_NAME;
+        if (!category) throw new Error("Category storage is not configured.");
+        const expenseWriteTables = { ...tables, category };
         if (event.fieldName === "createGroupExpense") {
-            return createGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
+            return createGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
         }
         if (event.fieldName === "updateGroupExpense") {
-            return updateGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, tables);
+            return updateGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
         }
-        return createGroupExpenseSplit(event.identity, event.arguments, COGNITO_ISSUER, tables);
+        return createGroupExpenseSplit(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
     }
 
     if (event.fieldName !== "checkHouseholdGroupAccess") {

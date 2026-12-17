@@ -25,6 +25,7 @@ const schema = a
         GroupExpenseListItem: a.customType({
             id: a.id().required(),
             userId: a.id().required(),
+            categoryId: a.id(),
             title: a.string().required(),
             amount: a.float().required(),
             paymentMethod: a.string().required(),
@@ -88,6 +89,8 @@ const schema = a
 
         GroupExpenseDetail: a.customType({
             id: a.id().required(),
+            groupId: a.id(),
+            categoryId: a.id(),
             title: a.string().required(),
             amount: a.float().required(),
             paymentMethod: a.string().required(),
@@ -178,6 +181,7 @@ const schema = a
             .mutation()
             .arguments({
                 groupId: a.id().required(),
+                categoryId: a.id(),
                 title: a.string().required(),
                 amount: a.float().required(),
                 paymentMethod: a.string().required(),
@@ -202,6 +206,7 @@ const schema = a
             .arguments({
                 id: a.id().required(),
                 expectedUpdatedAt: a.datetime().required(),
+                categoryId: a.id(),
                 title: a.string().required(),
                 amount: a.float().required(),
                 paymentMethod: a.string().required(),
@@ -218,6 +223,7 @@ const schema = a
             title: a.string().required(),
             amount: a.float().required(),
             categoryId: a.id(),
+            selectedCategoryId: a.id(),
             description: a.string(),
         }),
 
@@ -243,13 +249,78 @@ const schema = a
             lastLoginAt: a.datetime(),
         }),
 
-        Category: a.model({
+        Category: a
+            .model({
+                name: a.string().required(),
+                parentCategoryName: a.string(),
+                type: a.string(),
+                iconImage: a.string(),
+                color: a.string(),
+                groupId: a.id(),
+                status: a.enum(["ACTIVE", "ARCHIVED"]),
+                createdByUserId: a.string(),
+            })
+            .disableOperations(["queries", "mutations", "subscriptions"])
+            .authorization((allow) => [allow.authenticated().to(["read"])]),
+
+        GroupCategoryItem: a.customType({
+            id: a.id().required(),
             name: a.string().required(),
-            parentCategoryName: a.string(),
-            type: a.string(),
-            iconImage: a.string(),
+            archived: a.boolean().required(),
             color: a.string(),
         }),
+
+        GroupCategoryPage: a.customType({
+            items: a.ref("GroupCategoryItem").required().array().required(),
+            nextId: a.id(),
+            canManage: a.boolean().required(),
+        }),
+
+        listGroupCategories: a
+            .query()
+            .arguments({ groupId: a.id().required(), nextId: a.id() })
+            .returns(a.ref("GroupCategoryPage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        createGroupCategory: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                name: a.string().required(),
+                color: a.string(),
+                iconImage: a.string(),
+            })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        updateGroupCategory: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                categoryId: a.id().required(),
+                name: a.string().required(),
+                color: a.string(),
+                iconImage: a.string(),
+            })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        archiveGroupCategory: a
+            .mutation()
+            .arguments({ groupId: a.id().required(), categoryId: a.id().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        restoreGroupCategory: a
+            .mutation()
+            .arguments({ groupId: a.id().required(), categoryId: a.id().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
 
         Transaction: a
             .model({

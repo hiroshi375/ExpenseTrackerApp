@@ -23,7 +23,7 @@ export async function getGroupExpense(
         TableName: tables.transaction,
         Key: { id },
         ConsistentRead: true,
-        ProjectionExpression: "id, groupId, #type, deletedAt, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
+        ProjectionExpression: "id, groupId, #type, deletedAt, categoryId, createdByUserId, updatedAt, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
 
@@ -46,7 +46,7 @@ export async function getGroupExpense(
         ? expense.updatedAt
         : null;
     return {
-        id, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalState,
+        id, groupId, categoryId: expense.categoryId, title, amount, paymentMethod, transactionDate, storeName, description, receiptImage, approvalState,
         editVersion: expense.createdByUserId === userId ? version : null,
         deleteVersion: process.env.APPROVAL_READ_ONLY !== "1" && canDeleteExpense(expense, userId, role)
             ? version
