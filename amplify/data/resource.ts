@@ -51,6 +51,28 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        MonthlyExpenseCategoryTotal: a.customType({
+            categoryId: a.id().required(),
+            name: a.string().required(),
+            archived: a.boolean().required(),
+            amount: a.float().required(),
+            count: a.integer().required(),
+        }),
+
+        MonthlyGroupExpenseSummary: a.customType({
+            month: a.string().required(),
+            totalAmount: a.float().required(),
+            expenseCount: a.integer().required(),
+            categories: a.ref("MonthlyExpenseCategoryTotal").required().array().required(),
+        }),
+
+        getMonthlyGroupExpenseSummary: a
+            .query()
+            .arguments({ groupId: a.id().required(), month: a.string().required() })
+            .returns(a.ref("MonthlyGroupExpenseSummary").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         ReceiptUpload: a.customType({
             key: a.string().required(),
             url: a.url().required(),

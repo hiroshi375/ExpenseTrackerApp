@@ -17,6 +17,7 @@ import ExpenseList from "../screens/ExpenseList";
 import ExpenseSplitCreate from "../screens/ExpenseSplitCreate";
 import HouseholdGroupCreateScreen from "../screens/HouseholdGroupCreateScreen";
 import HouseholdGroupManagementScreen from "../screens/HouseholdGroupManagementScreen";
+import MonthlyExpenseDashboard from "../screens/MonthlyExpenseDashboard";
 import GroupCategoryManagementScreen from "../screens/GroupCategoryManagementScreen";
 import ReceiptCameraScreen from "../screens/ReceiptCameraScreen";
 
@@ -42,6 +43,7 @@ export type RootStackParamList = {
           }
         | undefined;
     HouseholdGroupManagement: undefined;
+    MonthlyExpenseDashboard: { groupId: string; groupName: string };
     GroupCategoryManagement: { groupId: string; groupName: string };
     HouseholdGroupCreate: undefined;
     ApprovalList: undefined;
@@ -229,6 +231,11 @@ export default function RootNavigator() {
                     }}
                 />
 
+                <Stack.Screen
+                    name="MonthlyExpenseDashboard"
+                    component={MonthlyExpenseDashboard}
+                    options={{ title: "月間ダッシュボード" }}
+                />
                 <Stack.Screen
                     name="GroupCategoryManagement"
                     component={GroupCategoryManagementScreen}

@@ -1,3 +1,4 @@
+import { getMonthlyGroupExpenseSummary, type MonthlySummaryEvent } from "./getMonthlyGroupExpenseSummary";
 import { listGroupCategories, type ListCategoriesEvent } from "./groupCategories";
 import { manageGroupCategory, type CategoryEvent } from "./manageGroupCategory";
 import { deleteGroupExpense } from "./deleteGroupExpense";
@@ -35,6 +36,7 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | MonthlySummaryEvent
     | CategoryEvent
     | ListCategoriesEvent
     | (Pick<RecognizeEvent, "identity" | "arguments"> & { fieldName: "recognizeReceipt" })
@@ -58,6 +60,19 @@ export const handler = async (event: ResolverEvent) => {
         process.env;
     if (!COGNITO_ISSUER || !GROUP_MEMBER_TABLE_NAME || !HOUSEHOLD_GROUP_TABLE_NAME) {
         throw new Error("Household group authorization is not configured.");
+    }
+
+    if (event.fieldName === "getMonthlyGroupExpenseSummary") {
+        const { CATEGORY_TABLE_NAME, TRANSACTION_TABLE_NAME } = process.env;
+        if (!CATEGORY_TABLE_NAME || !TRANSACTION_TABLE_NAME) {
+            throw new Error("Monthly expense storage is not configured.");
+        }
+        return getMonthlyGroupExpenseSummary(event, COGNITO_ISSUER, {
+            membership: GROUP_MEMBER_TABLE_NAME,
+            group: HOUSEHOLD_GROUP_TABLE_NAME,
+            category: CATEGORY_TABLE_NAME,
+            transaction: TRANSACTION_TABLE_NAME,
+        });
     }
 
     if (

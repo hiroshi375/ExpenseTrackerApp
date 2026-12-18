@@ -177,12 +177,20 @@ export default function ExpenseList({ navigation }: Props) {
     return (
         <View style={{ flex: 1 }}>
             {groupName !== null && (
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: 10 }}>
-                    <Text variant="titleMedium" style={{ flex: 1 }}>{groupName}</Text>
-                    {groupId && <Button compact icon="tag-outline"
-                        onPress={() => navigation.navigate("GroupCategoryManagement", { groupId, groupName })}>
-                        カテゴリ
-                    </Button>}
+                <View style={{ marginHorizontal: 10 }}>
+                    <Text variant="titleMedium">{groupName}</Text>
+                    {groupId && (
+                        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                            <Button compact icon="chart-box-outline"
+                                onPress={() => navigation.navigate("MonthlyExpenseDashboard", { groupId, groupName })}>
+                                月間ダッシュボード
+                            </Button>
+                            <Button compact icon="tag-outline"
+                                onPress={() => navigation.navigate("GroupCategoryManagement", { groupId, groupName })}>
+                                カテゴリ
+                            </Button>
+                        </View>
+                    )}
                 </View>
             )}
             <FlatList

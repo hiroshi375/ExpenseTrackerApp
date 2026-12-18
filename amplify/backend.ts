@@ -92,7 +92,7 @@ const { ApprovalRequest, ApprovalHistory } = backend.data.resources.tables;
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ["dynamodb:BatchGetItem"],
-    resources: [Transaction.tableArn, ApprovalRequest.tableArn],
+    resources: [Transaction.tableArn, ApprovalRequest.tableArn, Category.tableArn],
   }),
 );
 const approvalReadOnly = process.env.APPROVAL_READ_ONLY ?? "0";
