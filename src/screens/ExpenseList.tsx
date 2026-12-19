@@ -189,41 +189,41 @@ export default function ExpenseList({ navigation }: Props) {
                         onRefresh={fetchExpenses}
                     />
                 }
-                renderItem={({ item }) => (
-                    <Card
-                        mode="outlined"
-                        onPress={() => navigation.navigate("ExpenseCreate", { expenseId: item.id })}
-                        style={styles.card}
-                    >
-                        <Card.Content style={styles.cardContent}>
-                            <View style={styles.row}>
-                                <Text numberOfLines={1} style={styles.title}>{item.title}</Text>
-                                <Text numberOfLines={1} style={styles.store}>{item.storeName}</Text>
-                            </View>
-                            <View style={styles.row}>
-                                <Text numberOfLines={1} style={styles.amount}>{formatAmount(item.amount)}</Text>
-                                <Text numberOfLines={1} style={styles.date}>{formatExpenseDateInJapan(item.transactionDate)}</Text>
-                            </View>
-                            <View style={styles.row}>
-                                <Text numberOfLines={1} variant="bodySmall" style={styles.category}>
-                                    {categoryItems || !item.categoryId || item.categoryId === "default"
-                                        ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
-                                        : "カテゴリ取得不可"}
-                                </Text>
-                                <Text numberOfLines={1} variant="bodySmall" style={[styles.approval, {
-                                    color: getExpenseApprovalColor(item.approvalState, dark, colors.onSurfaceVariant),
-                                }]}>
-                                    {formatExpenseApprovalState(item.approvalState)}
-                                </Text>
-                            </View>
-                            <View style={styles.row}>
-                                <Text numberOfLines={1} variant="bodySmall" style={styles.category}>
-                                    {[item.paymentMethod, item.userName, item.receiptImage ? "OCR" : null].filter(Boolean).join(" · ")}
-                                </Text>
-                            </View>
-                        </Card.Content>
-                    </Card>
-                )}
+                renderItem={({ item }) => {
+                    const amount = formatAmount(item.amount);
+                    const date = formatExpenseDateInJapan(item.transactionDate);
+                    const category = categoryItems || !item.categoryId || item.categoryId === "default"
+                        ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
+                        : "カテゴリ取得不可";
+                    const metadata = [category, item.paymentMethod, item.userName, item.receiptImage ? "OCR" : null]
+                        .filter(Boolean).join(" · ");
+                    const approval = formatExpenseApprovalState(item.approvalState);
+                    return (
+                        <Card
+                            mode="outlined"
+                            onPress={() => navigation.navigate("ExpenseCreate", { expenseId: item.id })}
+                            accessibilityLabel={[item.title, amount, item.storeName, date, metadata, approval].filter(Boolean).join("、")}
+                            style={styles.card}
+                        >
+                            <Card.Content style={styles.cardContent}>
+                                <View style={styles.row}>
+                                    <Text numberOfLines={1} style={styles.title}>{item.title}</Text>
+                                    <Text numberOfLines={1} style={styles.amount}>{amount}</Text>
+                                </View>
+                                <View style={styles.row}>
+                                    <Text numberOfLines={1} style={styles.secondary}>{item.storeName}</Text>
+                                    <Text numberOfLines={1} style={styles.date}>{date}</Text>
+                                </View>
+                                <View style={styles.row}>
+                                    <Text numberOfLines={1} variant="bodySmall" style={styles.secondary}>{metadata}</Text>
+                                    <Text numberOfLines={1} variant="bodySmall" style={[styles.approval, {
+                                        color: getExpenseApprovalColor(item.approvalState, dark, colors.onSurfaceVariant),
+                                    }]}>{approval}</Text>
+                                </View>
+                            </Card.Content>
+                        </Card>
+                    );
+                }}
             />
             <PrimaryNavigation navigation={navigation} current="ExpenseList" />
         </View>
@@ -235,10 +235,9 @@ const styles = StyleSheet.create({
     cardContent: { paddingHorizontal: 10, paddingVertical: 4 },
     row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", columnGap: 8 },
     title: { flex: 1, fontWeight: "600" },
-    store: { maxWidth: "38%", textAlign: "right" },
-    amount: { flex: 1, fontWeight: "600" },
-    date: { textAlign: "right" },
-    category: { flex: 1 },
+    amount: { maxWidth: "48%", textAlign: "right", fontWeight: "600" },
+    date: { maxWidth: "58%", textAlign: "right" },
+    secondary: { flex: 1 },
     approval: { maxWidth: "55%", textAlign: "right", fontWeight: "600" },
     toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, columnGap: 4 },
     toolbarActions: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 4 },
