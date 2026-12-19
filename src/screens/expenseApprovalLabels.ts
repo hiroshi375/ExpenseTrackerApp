@@ -19,7 +19,7 @@ export function formatExpenseApprovalState(state: ApprovalState | null | undefin
 }
 
 const approvalColors = {
-    approved: { light: "#197746", dark: "#A2E7C4" },
+    approved: { light: "#00C38E", dark: "#00C38E" },
     pending: { light: "#825000", dark: "#F5CB80" },
     rejected: { light: "#9C2639", dark: "#FFB0BC" },
     superseded: { light: "#65419A", dark: "#D7B8FF" },
