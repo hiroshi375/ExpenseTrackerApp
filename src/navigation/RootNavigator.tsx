@@ -55,7 +55,8 @@ export type RootStackParamList = {
     ExpenseSplitCreate: {
         groupId?: string,
         receiptImagePath: string;
-        receiptImageUrl?: string;
+        receiptPreviewUri?: string;
+        receiptTotal?: number;
         storeName?: string;
         paymentMethod?: string;
         transactionDate?: string;

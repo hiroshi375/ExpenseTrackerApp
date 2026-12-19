@@ -10,18 +10,39 @@ import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupSer
 
 import { useGroupCategories } from "../services/useGroupCategories";
 import CategoryPicker from "./CategoryPicker";
+import ReceiptImageViewer from "./ReceiptImageViewer";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseSplitCreate">;
 
 const client = generateClient<Schema>();
+const MAX_ROWS = 98;
+const yen = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 6 });
+type DraftRow = {
+  key: number;
+  title: string;
+  amount: string;
+  description: string;
+  categoryId: string;
+  categoryHint?: string;
+};
+
+function blankRow(key: number): DraftRow {
+  return { key, title: "", amount: "", description: "", categoryId: "default" };
+}
 
 export default function ExpenseSplitCreate({ route, navigation }: Props) {
-  const { receiptImagePath, storeName, paymentMethod, transactionDate, items } =
+  const { receiptImagePath, receiptPreviewUri, receiptTotal, storeName, paymentMethod, transactionDate, items } =
     route.params;
 
-  const [rows, setRows] = useState(() => items.map(({ categoryId, ...item }, index) => ({
-    ...item, key: index, categoryHint: categoryId, categoryId: "default",
-  })));
+  const [rows, setRows] = useState<DraftRow[]>(() => items.length ? items.map((item, index) => ({
+    key: index, title: item.title, amount: item.amount ? String(item.amount) : "",
+    description: item.description ?? "", categoryHint: item.categoryId, categoryId: "default",
+  })) : [blankRow(0)]);
+  const nextRowKey = useRef(Math.max(1, items.length));
+  const amounts = rows.map((row) => Number(row.amount.trim().replace(/,/g, "")));
+  const hasUnfilledAmount = !rows.length || amounts.some((value) => !Number.isFinite(value) || value === 0);
+  const lineTotal = amounts.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
+  const difference = receiptTotal === undefined ? undefined : receiptTotal - lineTotal;
   const [groupId, setGroupId] = useState(route.params.groupId ?? null);
   const categories = useGroupCategories(groupId);
   useEffect(() => {
@@ -36,22 +57,16 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   const [loading, setLoading] = useState(false);
   const saving = useRef(false);
 
-  const updateRow = (index: number, key: string, value: string) => {
-    setRows((prev) =>
-      prev.map((row, i) =>
-        i === index
-          ? {
-              ...row,
-              [key]: key === "amount" ? Number(value) : value,
-            }
-          : row,
-      ),
-    );
+  const updateRow = (key: number, field: "title" | "amount" | "description" | "categoryId", value: string) => {
+    setRows((prev) => prev.map((row) => row.key === key ? { ...row, [field]: value } : row));
   };
 
-  const removeRow = (index: number) => {
-    setRows((prev) => prev.filter((_, i) => i !== index));
+  const addRow = () => {
+    const row = blankRow(nextRowKey.current++);
+    setRows((prev) => prev.length < MAX_ROWS ? [...prev, row] : prev);
   };
+
+  const removeRow = (key: number) => setRows((prev) => prev.filter((row) => row.key !== key));
   const selectedPaymentMethod = paymentMethod?.trim() || "現金";
   const onSaveAll = async () => {
     if (saving.current) return;
@@ -62,12 +77,8 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         return;
       }
 
-      const invalid = rows.some(
-        (row) => !row.title?.trim() || !row.amount || !Number.isFinite(row.amount),
-      );
-
-      if (invalid) {
-        Alert.alert("エラー", "件名または金額が未入力の明細があります");
+      if (hasUnfilledAmount || rows.some((row) => !row.title.trim())) {
+        Alert.alert("エラー", "件名または金額が空欄、0円、または無効な明細があります");
         return;
       }
 
@@ -81,9 +92,9 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
       const { data, errors } = await client.mutations.createGroupExpenseSplit(
         {
           groupId,
-          items: rows.map((row) => ({
+          items: rows.map((row, index) => ({
             title: row.title,
-            amount: row.amount,
+            amount: amounts[index],
             selectedCategoryId: row.categoryId,
             description: row.description,
           })),
@@ -109,10 +120,26 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   };
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 80 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 80 }}>
       <Text style={{ marginBottom: 12 }}>
-        レシート明細を確認し、必要に応じて修正してください。
+        {items.length ? "読み取った明細を確認し、必要に応じて修正してください。"
+          : "明細を読み取れませんでした。レシートを見ながら手入力できます。"}
       </Text>
+
+      {receiptPreviewUri && <ReceiptImageViewer uri={receiptPreviewUri} />}
+      <Card mode="outlined" style={{ marginVertical: 12 }}>
+        <Card.Content>
+          <Text variant="titleSmall">合計の確認</Text>
+          <Text>レシート合計（OCR）: {receiptTotal === undefined ? "読み取りなし" : yen.format(receiptTotal) + "円"}</Text>
+          <Text>明細合計{hasUnfilledAmount ? "（入力途中）" : ""}: {yen.format(lineTotal)}円</Text>
+          {difference !== undefined && (
+            <Text accessibilityLiveRegion="polite">
+              {yen.format(difference) === "0" ? "差額：0円"
+                : `差額：${yen.format(Math.abs(difference))}円（明細が${difference > 0 ? "不足" : "超過"}）`}
+            </Text>
+          )}
+        </Card.Content>
+      </Card>
 
       {categories.failed && <Button onPress={categories.reload}>カテゴリを再取得</Button>}
 
@@ -124,16 +151,18 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
             <TextInput
               label="件名"
               value={row.title}
-              onChangeText={(text) => updateRow(index, "title", text)}
+              onChangeText={(text) => updateRow(row.key, "title", text)}
+              editable={!loading}
               mode="outlined"
               style={{ marginTop: 8 }}
             />
 
             <TextInput
               label="金額"
-              value={String(row.amount ?? "")}
-              onChangeText={(text) => updateRow(index, "amount", text)}
-              keyboardType="numeric"
+              value={row.amount}
+              onChangeText={(text) => updateRow(row.key, "amount", text)}
+              keyboardType="numbers-and-punctuation"
+              editable={!loading}
               mode="outlined"
               style={{ marginTop: 8 }}
             />
@@ -141,17 +170,19 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
             <TextInput
               label="メモ"
               value={row.description ?? ""}
-              onChangeText={(text) => updateRow(index, "description", text)}
+              onChangeText={(text) => updateRow(row.key, "description", text)}
+              editable={!loading}
               mode="outlined"
               style={{ marginTop: 8 }}
             />
 
             <CategoryPicker items={categories.items} value={row.categoryId}
-              categoryHint={row.categoryHint} onChange={(id) => updateRow(index, "categoryId", id)} />
+              categoryHint={row.categoryHint} onChange={loading ? undefined : (id) => updateRow(row.key, "categoryId", id)} />
 
             <Button
               mode="outlined"
-              onPress={() => removeRow(index)}
+              disabled={loading}
+              onPress={() => removeRow(row.key)}
               style={{ marginTop: 8 }}
             >
               この明細を削除
@@ -160,10 +191,12 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         </Card>
       ))}
 
+      <Button mode="outlined" onPress={addRow} disabled={loading || rows.length >= MAX_ROWS}>明細を追加</Button>
+
       <Button
         mode="contained"
         onPress={onSaveAll}
-        disabled={loading}
+        disabled={loading || !rows.length}
         style={{ marginTop: 12 }}
       >
         {loading ? "登録中..." : "まとめて登録"}

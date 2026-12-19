@@ -9,7 +9,7 @@ import { generateClient } from "aws-amplify/data";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Image, ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import {
     ActivityIndicator,
     Button,
@@ -28,13 +28,31 @@ import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupSer
 import { useGroupCategories } from "../services/useGroupCategories";
 import CategoryPicker from "./CategoryPicker";
 import ExpenseApprovalPanel from "./ExpenseApprovalPanel";
+import ReceiptImageViewer from "./ReceiptImageViewer";
 import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseCreate">;
 
 const client = generateClient<Schema>();
+const RECEIPT_TARGET_BYTES = 1536 * 1024;
+const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
+
+async function loadExpenseReceiptUrl(expenseId: string) {
+    const user = await getCurrentUser();
+    const { data, errors } = await client.queries.getReceiptUrl({ expenseId }, { authMode: "userPool" });
+    if (!data || errors?.length || user.userId !== (await getCurrentUser()).userId) {
+        throw new Error("画像を取得できませんでした。");
+    }
+    return data;
+}
 
 type ReceiptTarget = { expenseId: string } | { groupId: string };
+type ReceiptAttempt = {
+    asset: ImagePicker.ImagePickerAsset;
+    imageUri?: string;
+    upload?: { key: string; target: ReceiptTarget };
+};
+type ReceiptReview = { missing: string[]; kept: string[] };
 
 export default function ExpenseCreate(props: Props) {
     const expenseId = props.route.params?.expenseId;
@@ -48,6 +66,10 @@ function ExpenseForm({ route }: Props) {
         >();
 
     const expenseId = route.params?.expenseId;
+    const refreshReceiptUrl = useCallback(() => {
+        if (!expenseId) throw new Error("支出が指定されていません。");
+        return loadExpenseReceiptUrl(expenseId);
+    }, [expenseId]);
     const capturedImageUri = route.params?.capturedImageUri;
     const capturedImageWidth = route.params?.capturedImageWidth ?? 0;
     const capturedImageHeight = route.params?.capturedImageHeight ?? 0;
@@ -117,6 +139,11 @@ function ExpenseForm({ route }: Props) {
     );
     const [readModeMenuVisible, setReadModeMenuVisible] = useState(false);
     const processingImageRef = useRef(false);
+    const failedReceipt = useRef<ReceiptAttempt | null>(null);
+    const [receiptFailure, setReceiptFailure] = useState<string | null>(null);
+    const [receiptReview, setReceiptReview] = useState<ReceiptReview | null>(null);
+    const paymentEdited = useRef(false);
+    const dateEdited = useRef(false);
     const canRestoreImage = !readOnlyExpense;
     // ここで日付と時刻を結合してISO 8601形式に変換している
     const formatDateTime = (value: string) => {
@@ -139,70 +166,31 @@ function ExpenseForm({ route }: Props) {
         return `${hh}:${mi}`;
     };
 
-    // OCRから利用日が返ってきたときに、既存のtransactionDateの時刻と結合してISO 8601形式に変換している
-    const applyOcrTransactionDate = (value?: string | null) => {
-        if (!value) return;
-
-        let d: Date;
-
-        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-            const [yyyy, mm, dd] = value.split("-").map(Number);
-            d = new Date(yyyy, mm - 1, dd, 0, 0, 0);
-        } else {
-            d = new Date(value);
-        }
-
-        if (Number.isNaN(d.getTime())) {
-            console.warn("Invalid OCR transactionDate:", value);
-            return;
-        }
-
-        setTransactionDate(d.toISOString());
-    };
     // -----------------------------
     // レシート画像の正規化（回転・リサイズ）関数を共通化
     // -----------------------------
     const normalizeReceiptImage = async (
         asset: ImagePicker.ImagePickerAsset,
     ) => {
-        const actions: ImageManipulator.Action[] = [];
-
-        console.log("元画像 width =", asset.width);
-        console.log("元画像 height =", asset.height);
-        console.log("元画像 exif =", asset.exif);
-
-        // レシートは縦向きで読み取る前提。
-        // 横長画像なら縦向きになるように回転する。
-        if (asset.width && asset.height && asset.width > asset.height) {
-            console.log("横長画像と判断したため90度回転します");
-
-            actions.push({
-                rotate: 90,
-            });
-        } else {
-            console.log("縦画像、またはサイズ不明のため回転しません");
-        }
-
-        actions.push({
-            resize: {
-                width: 2000,
-            },
-        });
+        const sideways = asset.width > asset.height;
+        const actions: ImageManipulator.Action[] = sideways ? [{ rotate: 90 }] : [];
+        const originalLongEdge = Math.max(asset.width, asset.height);
+        if (originalLongEdge > 2800) actions.push({ resize: { height: 2800 } });
 
         const manipulated = await ImageManipulator.manipulateAsync(
-            asset.uri,
-            actions,
-            {
-                compress: 0.8,
-                format: ImageManipulator.SaveFormat.JPEG,
-            },
+            asset.uri, actions, { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
         );
+        const { width, height } = manipulated;
+        const image = await (await fetch(manipulated.uri)).blob();
+        if (image.size <= RECEIPT_TARGET_BYTES && Math.max(width, height) <= 2800) {
+            return manipulated;
+        }
 
-        console.log("補正後 width =", manipulated.width);
-        console.log("補正後 height =", manipulated.height);
-        console.log("補正後 uri =", manipulated.uri);
-
-        return manipulated;
+        const resize = height >= width ? { height: 1800 } : { width: 1800 };
+        return ImageManipulator.manipulateAsync(
+            manipulated.uri, Math.max(width, height) > 1800 ? [{ resize }] : [],
+            { compress: 0.68, format: ImageManipulator.SaveFormat.JPEG },
+        );
     };
 
     // -----------------------------
@@ -218,6 +206,9 @@ function ExpenseForm({ route }: Props) {
     const uploadReceiptImage = async (uri: string, target: ReceiptTarget) => {
         const local = await fetch(uri);
         const blob = await local.blob();
+        if (blob.size < 1 || blob.size > RECEIPT_MAX_BYTES) {
+            throw new Error("レシート画像の容量を5 MiB以下にしてください。");
+        }
         const { data, errors } = await client.mutations.prepareReceiptUpload(
             { ...target, size: blob.size },
             { authMode: "userPool" },
@@ -246,62 +237,84 @@ function ExpenseForm({ route }: Props) {
         return data;
     };
 
-    // -----------------------------
-    // OCR結果を画面に反映
-    // -----------------------------
     const applyReceiptOcrResult = (data: Schema["ReceiptOcrResult"]["type"]) => {
-        setTitle(data.title ?? "");
-        setAmount(String(data.amount ?? ""));
-        setStoreName(data.storeName ?? "");
-        setDescription(data.description ?? "");
+        const missing: string[] = [];
+        const kept: string[] = [];
+        const applyField = (
+            label: string,
+            current: string,
+            incoming: string | undefined,
+            setValue: (value: string) => void,
+        ) => {
+            if (!incoming) {
+                missing.push(label);
+            } else if (current.trim()) {
+                if (current !== incoming) kept.push(label + "（読み取り結果：" + incoming + "）");
+            } else {
+                setValue(incoming);
+            }
+        };
 
-        if (data.paymentMethod) {
-            setPaymentMethod(data.paymentMethod);
-        }
+        applyField("件名", title, data.title?.trim(), setTitle);
+        applyField("金額", amount, Number.isFinite(data.amount) && data.amount !== 0
+            ? String(data.amount) : undefined, setAmount);
+        applyField("店舗名", storeName, data.storeName?.trim(), setStoreName);
+        applyField("メモ", description, data.description?.trim(), setDescription);
 
-        if (data.transactionDate) {
-            applyOcrTransactionDate(data.transactionDate);
-        }
+        const recognizedPayment = data.paymentMethod?.trim();
+        applyField("支払方法", expenseId || paymentEdited.current ? paymentMethod : "",
+            recognizedPayment && paymentMethods.includes(recognizedPayment)
+                ? recognizedPayment : undefined, setPaymentMethod);
+        const dateValue = data.transactionDate?.trim();
+        const dateOnly = dateValue && /^\d{4}-\d{2}-\d{2}$/.test(dateValue);
+        const date = new Date(dateOnly ? dateValue + "T00:00:00" : dateValue ?? "");
+        const validDate = Number.isFinite(date.getTime()) &&
+            (!dateOnly || formatDateTime(date.toISOString()).startsWith(dateValue));
+        applyField("利用日", expenseId || dateEdited.current ? transactionDate : "",
+            validDate ? date.toISOString() : undefined, setTransactionDate);
+        setReceiptReview({ missing, kept });
     };
 
-    // -----------------------------
-    // レシート画像を処理する共通処理
-    // 画像正規化 → S3アップロード → OCR → 結果反映
-    // -----------------------------
-    const processReceiptAsset = async (asset: ImagePicker.ImagePickerAsset) => {
-        const manipulated = await normalizeReceiptImage(asset);
-
-        setImageUri(manipulated.uri);
-        setNewReceiptImagePath("");
-
-        if (!canUseReceiptOcr) {
-            return;
+    const processReceiptAsset = async (attempt: ReceiptAttempt) => {
+        if (!attempt.imageUri) {
+            const manipulated = await normalizeReceiptImage(attempt.asset);
+            attempt.imageUri = manipulated.uri;
+            setImageUri(attempt.imageUri);
+            setNewReceiptImagePath("");
         }
 
-        const target = await resolveReceiptTarget();
-        const imageKey = await uploadReceiptImage(manipulated.uri, target);
-        setNewReceiptImagePath(imageKey);
+        if (!canUseReceiptOcr) return;
 
+        const target = await resolveReceiptTarget();
+        if (attempt.upload) {
+            const previous = attempt.upload.target;
+            const sameTarget = "groupId" in target
+                ? "groupId" in previous && target.groupId === previous.groupId
+                : "expenseId" in previous && target.expenseId === previous.expenseId;
+            if (!sameTarget) {
+                failedReceipt.current = attempt;
+                setReceiptFailure("読み取りを始めた家計簿グループで再試行してください。");
+                return;
+            }
+        } else {
+            const key = await uploadReceiptImage(attempt.imageUri, target);
+            attempt.upload = { key, target };
+            setNewReceiptImagePath(key);
+        }
+        const imageKey = attempt.upload.key;
         const data = await callReceiptRecognition(imageKey, target);
 
         if (receiptReadMode === "split" && "groupId" in target) {
-            const items = data.items ?? [];
-
-            if (!items.length) {
-                Alert.alert(
-                    "明細なし",
-                    "複数トランザクションに分割できる明細が見つかりませんでした。",
-                );
-                return;
-            }
-
             navigation.navigate("ExpenseSplitCreate", {
                 receiptImagePath: imageKey,
+                receiptPreviewUri: attempt.imageUri,
+                receiptTotal: Number.isFinite(data.amount) && data.amount !== 0 ? data.amount : undefined,
                 groupId: target.groupId,
-                storeName: data.storeName ?? "",
-                paymentMethod: data.paymentMethod ?? paymentMethod,
-                transactionDate: data.transactionDate ?? transactionDate,
-                items: items.map((item) => ({
+                storeName: data.storeName?.trim() || storeName,
+                paymentMethod: data.paymentMethod?.trim() || paymentMethod,
+                transactionDate: data.transactionDate?.trim() && Number.isFinite(Date.parse(data.transactionDate))
+                    ? data.transactionDate : transactionDate,
+                items: (data.items ?? []).map((item) => ({
                     title: item.title ?? "",
                     amount: Number(item.amount ?? 0),
                     categoryId: item.categoryId ?? "default",
@@ -315,42 +328,40 @@ function ExpenseForm({ route }: Props) {
         applyReceiptOcrResult(data);
     };
 
-    // -----------------------------
-    // ImagePicker結果を安全に処理する共通関数
-    // launchCameraAsync / launchImageLibraryAsync / getPendingResultAsync 共通
-    // -----------------------------
-    const handleImagePickerResult = async (
-        result: ImagePicker.ImagePickerResult | null,
-    ) => {
-        if (!result) {
-            return;
-        }
-
-        if (result.canceled) {
-            return;
-        }
-
-        const asset = result.assets?.[0];
-
-        if (!asset) {
-            Alert.alert("エラー", "画像を取得できませんでした");
-            return;
-        }
-
-        // Androidで復元処理と通常処理が二重に走ることを防ぐ
-        if (processingImageRef.current) {
-            return;
-        }
-
+    const runReceiptAttempt = async (attempt: ReceiptAttempt) => {
+        if (processingImageRef.current) return;
         processingImageRef.current = true;
-
+        failedReceipt.current = null;
+        setReceiptFailure(null);
+        setReceiptReview(null);
+        setLoading(true);
         try {
-            setLoading(true);
-            await processReceiptAsset(asset);
+            await processReceiptAsset(attempt);
+        } catch (error) {
+            console.error(error);
+            if (receiptReadMode === "single" && canUseReceiptOcr) {
+                failedReceipt.current = attempt;
+                setReceiptFailure(attempt.upload ? "レシートを読み取れませんでした。"
+                    : attempt.imageUri ? "レシート画像を送信できませんでした。"
+                    : "レシート画像を処理できませんでした。");
+            } else {
+                Alert.alert("レシート処理に失敗しました",
+                    error instanceof Error ? error.message : "もう一度お試しください。");
+            }
         } finally {
             processingImageRef.current = false;
             setLoading(false);
         }
+    };
+
+    const handleImagePickerResult = async (result: ImagePicker.ImagePickerResult | null) => {
+        if (!result || result.canceled) return;
+        const asset = result.assets?.[0];
+        if (!asset) {
+            Alert.alert("エラー", "画像を取得できませんでした");
+            return;
+        }
+        await runReceiptAttempt({ asset });
     };
 
     // -----------------------------
@@ -375,9 +386,7 @@ function ExpenseForm({ route }: Props) {
             await handleImagePickerResult(result);
         } catch (e: any) {
             console.error(e);
-            Alert.alert("OCR失敗", e.message ?? "レシート解析に失敗しました");
-            setLoading(false);
-            processingImageRef.current = false;
+            Alert.alert("画像を選択できませんでした", "もう一度お試しください。");
         }
     };
 
@@ -583,11 +592,7 @@ function ExpenseForm({ route }: Props) {
 
                 if (item.receiptImage) {
                     try {
-                        const { data: imageUrl, errors } = await client.queries.getReceiptUrl(
-                            { expenseId },
-                            { authMode: "userPool" },
-                        );
-                        if (!imageUrl || errors?.length) throw new Error("画像を取得できませんでした。");
+                        const imageUrl = await loadExpenseReceiptUrl(expenseId);
                         if (userId === (await getCurrentUser()).userId && active) {
                             setReceiptImageUrl(imageUrl);
                         }
@@ -615,41 +620,17 @@ function ExpenseForm({ route }: Props) {
             return;
         }
 
-        const processCapturedImage = async () => {
-            if (processingImageRef.current) {
-                return;
-            }
-
-            processingImageRef.current = true;
-
-            try {
-                setLoading(true);
-
-                await processReceiptAsset({
-                    uri: capturedImageUri,
-                    width: capturedImageWidth,
-                    height: capturedImageHeight,
-                } as ImagePicker.ImagePickerAsset);
-
-                // 同じ画像を再処理しないようにparamsをクリア
-                navigation.setParams({
-                    capturedImageUri: undefined,
-                    capturedImageWidth: undefined,
-                    capturedImageHeight: undefined,
-                });
-            } catch (e: any) {
-                console.error(e);
-                Alert.alert(
-                    "OCR失敗",
-                    e.message ?? "レシート解析に失敗しました",
-                );
-            } finally {
-                processingImageRef.current = false;
-                setLoading(false);
-            }
-        };
-
-        processCapturedImage();
+        if (processingImageRef.current) return;
+        navigation.setParams({
+            capturedImageUri: undefined,
+            capturedImageWidth: undefined,
+            capturedImageHeight: undefined,
+        });
+        void runReceiptAttempt({ asset: {
+            uri: capturedImageUri,
+            width: capturedImageWidth,
+            height: capturedImageHeight,
+        } });
 
         // capturedImageUri が変わった時だけ処理する
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -740,6 +721,33 @@ function ExpenseForm({ route }: Props) {
                         </View>
                     )}
 
+                    {receiptFailure && (
+                        <View style={{ marginVertical: 12, gap: 4 }}>
+                            <Text accessibilityLiveRegion="polite" variant="titleSmall">{receiptFailure}</Text>
+                            <Text>入力した内容はそのまま使えます。</Text>
+                            <Button mode="contained-tonal" disabled={loading} onPress={() => {
+                                if (failedReceipt.current) void runReceiptAttempt(failedReceipt.current);
+                            }}>同じ画像で再試行</Button>
+                            <Button disabled={loading} onPress={takePhoto}>撮り直す</Button>
+                            <Button disabled={loading} onPress={() => {
+                                failedReceipt.current = null;
+                                setReceiptFailure(null);
+                            }}>手入力に切り替える</Button>
+                        </View>
+                    )}
+                    {receiptReview && (
+                        <View style={{ marginVertical: 12, gap: 4 }}>
+                            <Text accessibilityLiveRegion="polite" variant="titleSmall">
+                                レシートの読み取り結果を確認
+                            </Text>
+                            <Text>画像と照らし合わせ、必要な項目を修正してから保存してください。</Text>
+                            {receiptReview.missing.length > 0 &&
+                                <Text>読み取れなかった項目：{receiptReview.missing.join("、")}</Text>}
+                            {receiptReview.kept.length > 0 &&
+                                <Text>入力済みの値を保持：{receiptReview.kept.join("、")}</Text>}
+                        </View>
+                    )}
+
                     <CategoryPicker
                         items={categories.items}
                         value={categoryId ?? loadedExpense?.categoryId}
@@ -749,7 +757,7 @@ function ExpenseForm({ route }: Props) {
 
                     <TextInput
                         label="件名"
-                        editable={!readOnlyExpense}
+                        editable={!readOnlyExpense && !loading}
                         value={title}
                         onChangeText={(text) => {
                             setTitle(text);
@@ -769,7 +777,7 @@ function ExpenseForm({ route }: Props) {
 
                     <TextInput
                         label="金額"
-                        editable={!readOnlyExpense}
+                        editable={!readOnlyExpense && !loading}
                         value={amount}
                         onChangeText={(text) => {
                             setAmount(text);
@@ -790,7 +798,7 @@ function ExpenseForm({ route }: Props) {
 
                     <TextInput
                         label="店舗名"
-                        editable={!readOnlyExpense}
+                        editable={!readOnlyExpense && !loading}
                         value={storeName}
                         onChangeText={(text) => {
                             setStoreName(text);
@@ -815,7 +823,7 @@ function ExpenseForm({ route }: Props) {
                             <Button
                                 mode="outlined"
                                 onPress={() => setPaymentMenuVisible(true)}
-                                disabled={readOnlyExpense}
+                                disabled={readOnlyExpense || loading}
                                 style={{ marginTop: 10, marginBottom: 12 }}
                             >
                                 支払方法：{paymentMethod || "未選択"}
@@ -826,6 +834,7 @@ function ExpenseForm({ route }: Props) {
                             <Menu.Item
                                 key={method}
                                 onPress={() => {
+                                    paymentEdited.current = true;
                                     setPaymentMethod(method);
                                     setPaymentMenuVisible(false);
                                 }}
@@ -846,7 +855,7 @@ function ExpenseForm({ route }: Props) {
                             <Button
                                 mode="outlined"
                                 onPress={() => setReadModeMenuVisible(true)}
-                                disabled={readOnlyExpense || !!expenseId}
+                                disabled={readOnlyExpense || !!expenseId || loading || !!receiptFailure}
                                 style={{ marginTop: 10 }}
                             >
                                 読み込み方法：
@@ -882,7 +891,7 @@ function ExpenseForm({ route }: Props) {
                         <Button
                             mode="outlined"
                             onPress={() => setOpen(true)}
-                            disabled={readOnlyExpense}
+                            disabled={readOnlyExpense || loading}
                             style={{
                                 marginTop: 10,
                                 flex: 1.4,
@@ -894,7 +903,7 @@ function ExpenseForm({ route }: Props) {
                         </Button>
                         <TextInput
                             label="利用時刻 HH:mm"
-                            editable={!readOnlyExpense}
+                            editable={!readOnlyExpense && !loading}
                             value={formatTime(transactionDate)}
                             onChangeText={(text) => {
                                 const m = text.match(/^(\d{1,2}):(\d{2})$/);
@@ -912,6 +921,7 @@ function ExpenseForm({ route }: Props) {
                                     return;
                                 const d = new Date(transactionDate);
                                 d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+                                dateEdited.current = true;
                                 setTransactionDate(d.toISOString());
                             }}
                             mode="outlined"
@@ -947,13 +957,14 @@ function ExpenseForm({ route }: Props) {
                                 0,
                             );
 
+                            dateEdited.current = true;
                             setTransactionDate(selected.toISOString());
                         }}
                     />
 
                     <TextInput
                         label="メモ"
-                        editable={!readOnlyExpense}
+                        editable={!readOnlyExpense && !loading}
                         value={description}
                         onChangeText={setDescription}
                         multiline
@@ -967,7 +978,7 @@ function ExpenseForm({ route }: Props) {
                     <Button
                         mode="outlined"
                         onPress={pickImage}
-                        disabled={!!expenseId && !editVersion}
+                        disabled={loading || readOnlyExpense}
                         style={{
                             marginTop: 10,
                         }}
@@ -978,34 +989,15 @@ function ExpenseForm({ route }: Props) {
                     <Button
                         mode="outlined"
                         onPress={takePhoto}
-                        disabled={!!expenseId && !editVersion}
+                        disabled={loading || readOnlyExpense}
                         style={{ marginTop: 10 }}
                     >
                         カメラ撮影
                     </Button>
-                    {imageUri ? (
-                        <Image
-                            source={{ uri: imageUri }}
-                            style={{
-                                width: "100%",
-                                height: 300,
-                                marginTop: 10,
-                                borderRadius: 8,
-                            }}
-                            resizeMode="contain"
-                        />
-                    ) : receiptImageUrl ? (
-                        <Image
-                            source={{ uri: receiptImageUrl }}
-                            style={{
-                                width: "100%",
-                                height: 240,
-                                borderRadius: 8,
-                                marginVertical: 12,
-                            }}
-                            resizeMode="contain"
-                        />
-                    ) : null}
+                    {(imageUri || loadedExpense?.receiptImage) && (
+                        <ReceiptImageViewer key={imageUri ?? expenseId} uri={imageUri ?? (receiptImageUrl || undefined)}
+                            loadFullImage={imageUri ? undefined : refreshReceiptUrl} />
+                    )}
                     {readOnlyExpense && (
                         <Text style={{ marginTop: 12 }}>
                             この支出は閲覧のみ可能です。
