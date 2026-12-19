@@ -56,6 +56,15 @@ module.exports = ({ config }) => {
     };
 
     if (isSandbox) {
+        const incomeQueries = amplifyOutputs.data?.model_introspection?.queries;
+        const incomeMutations = amplifyOutputs.data?.model_introspection?.mutations;
+        if (
+            !incomeQueries?.getGroupIncome || !incomeQueries.listGroupIncome ||
+            !incomeMutations?.createGroupIncome || !incomeMutations.updateGroupIncome
+        ) {
+            throw new Error("Sandbox Amplify outputs are missing income API definitions. Regenerate amplify_outputs.sandbox.json.");
+        }
+
         delete extra.eas;
         extra.sandboxReceiptOcr = process.env.SANDBOX_RECEIPT_OCR === "1";
 

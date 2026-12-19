@@ -1,10 +1,95 @@
 import { a, defineData, type ClientSchema } from "@aws-amplify/backend";
 import { householdGroupApi } from "../functions/householdGroupApi/resource";
 
+import { INCOME_DATE_INDEX } from "./incomeIndexes";
 import { TRANSACTION_GROUP_INDEX } from "./transactionIndexes";
 
 const schema = a
     .schema({
+        IncomeCategory: a.enum(["SALARY", "SIDE_INCOME", "OTHER", "UNCATEGORIZED"]),
+
+        Income: a
+            .model({
+                groupId: a.id().required(),
+                incomeId: a.id().required(),
+                dateIncomeKey: a.string().required(),
+                createFingerprint: a.string().required(),
+                title: a.string().required(),
+                amount: a.float().required(),
+                receivedOn: a.date().required(),
+                category: a.ref("IncomeCategory").required(),
+                createdByUserId: a.string().required(),
+                updatedByUserId: a.string().required(),
+                version: a.integer().required(),
+            })
+            .identifier(["groupId", "incomeId"])
+            .secondaryIndexes((index) => [
+                index("groupId").sortKeys(["dateIncomeKey"]).name(INCOME_DATE_INDEX).queryField(null),
+            ])
+            .disableOperations(["queries", "mutations", "subscriptions"]),
+
+        GroupIncomeItem: a.customType({
+            groupId: a.id().required(),
+            incomeId: a.id().required(),
+            title: a.string().required(),
+            amount: a.float().required(),
+            receivedOn: a.date().required(),
+            category: a.ref("IncomeCategory").required(),
+            createdByUserId: a.string().required(),
+            updatedByUserId: a.string().required(),
+            createdAt: a.datetime().required(),
+            updatedAt: a.datetime().required(),
+            version: a.integer().required(),
+        }),
+
+        GroupIncomePage: a.customType({
+            items: a.ref("GroupIncomeItem").array().required(),
+            nextCursor: a.string(),
+        }),
+
+        createGroupIncome: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                incomeId: a.id().required(),
+                title: a.string().required(),
+                amount: a.float().required(),
+                receivedOn: a.date().required(),
+                category: a.ref("IncomeCategory").required(),
+            })
+            .returns(a.ref("GroupIncomeItem").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        updateGroupIncome: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                incomeId: a.id().required(),
+                expectedVersion: a.integer().required(),
+                title: a.string().required(),
+                amount: a.float().required(),
+                receivedOn: a.date().required(),
+                category: a.ref("IncomeCategory").required(),
+            })
+            .returns(a.ref("GroupIncomeItem").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        getGroupIncome: a
+            .query()
+            .arguments({ groupId: a.id().required(), incomeId: a.id().required() })
+            .returns(a.ref("GroupIncomeItem").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        listGroupIncome: a
+            .query()
+            .arguments({ groupId: a.id().required(), month: a.string().required(), cursor: a.string() })
+            .returns(a.ref("GroupIncomePage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         HouseholdGroupAccess: a.customType({
             groupId: a.id().required(),
             role: a.string().required(),

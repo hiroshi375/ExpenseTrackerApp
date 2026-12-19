@@ -1,91 +1,60 @@
-import "../config/amplifyInit";
-import { getCurrentUser } from "aws-amplify/auth";
-import { generateClient } from "aws-amplify/data";
-import { useState } from "react";
-import { View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
-import type { Schema } from "../../amplify/data/resource";
+import { useEffect, useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { ActivityIndicator, Button, Text, TextInput } from "react-native-paper";
+import { getMyProfile, registerMyProfile } from "../services/profileService";
 
-const client = generateClient<Schema>();
+export default function CreateProfileScreen({ onComplete }: { onComplete: () => void }) {
+    const [name, setName] = useState("");
+    const [registeredName, setRegisteredName] = useState<string | null>();
+    const [attempt, setAttempt] = useState(0);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [saveError, setSaveError] = useState("");
+    const [saving, setSaving] = useState(false);
+    const pending = useRef(false);
 
-type Props = {
-  onComplete: () => void;
-};
+    useEffect(() => {
+        let active = true;
+        getMyProfile().then(
+            (profile) => { if (active) setRegisteredName(profile?.username ?? null); },
+            () => { if (active) setLoadFailed(true); },
+        );
+        return () => { active = false; };
+    }, [attempt]);
 
-function CreateProfileScreen({ onComplete }: Props) {
-  //throw new Error("Function not implemented.");
-  const [name, setName] = useState("");
+    async function save() {
+        if (pending.current || !name.trim()) return;
+        pending.current = true;
+        setSaving(true);
+        setSaveError("");
+        try {
+            await registerMyProfile(name);
+            onComplete();
+        } catch (error) {
+            setSaveError(error instanceof Error ? error.message : "プロフィールを登録できませんでした。");
+        } finally {
+            pending.current = false;
+            setSaving(false);
+        }
+    }
 
-  const handleSave = async () => {
-    const user = await getCurrentUser();
-    const userId = user.userId;
-    const email = user.signInDetails?.loginId;
-    //throw new Error("Function not implemented.");
-
-    if (!email || !name || !user.userId) return;
-
-    console.log("BEFORE CREATE:", {
-      name,
-      email,
-      userId: user.userId,
-    });
-
-    const result = await client.models.User.create(
-      {
-        userId: user.userId,
-        username: name,
-        email: email,
-        role: "user",
-      },
-      {
-        authMode: "userPool", // 👈 これを追加
-      },
+    return (
+        <View style={styles.form}>
+            {loadFailed ? <>
+                <Text>プロフィールを取得できませんでした。</Text>
+                <Button onPress={() => { setLoadFailed(false); setAttempt((value) => value + 1); }}>再試行</Button>
+            </> : registeredName === undefined ? <ActivityIndicator />
+                : registeredName !== null ? <>
+                    <Text variant="titleMedium">登録済みプロフィール</Text>
+                    <Text>{registeredName}</Text>
+                    <Button onPress={onComplete}>ホームに戻る</Button>
+                </> : <>
+                    <Text variant="titleMedium">プロフィール登録</Text>
+                    <TextInput label="ユーザー名" value={name} mode="outlined" onChangeText={setName} disabled={saving} />
+                    {saveError !== "" && <Text accessibilityRole="alert">{saveError}</Text>}
+                    <Button mode="contained" loading={saving} disabled={saving || !name.trim()} onPress={() => void save()}>登録</Button>
+                </>}
+        </View>
     );
-    console.log("FULL RESULT:", JSON.stringify(result, null, 2));
-    // 👇 少し待つ（暫定）
-    //await new Promise(res => setTimeout(res, 500));
-    // 画面リロード or state更新
-    //const check = await client.models.Person.list({
-    //  filter: { userId: { eq: userId } },
-    //});
-    //if (check.data.length > 0) {
-    //    onComplete();
-    //}
-    // 👇 無条件で戻す
-    onComplete();
-  };
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 20,
-      }}
-    >
-      <Text style={{ marginBottom: 16 }}>ユーザー名を入力してください</Text>
-
-      <TextInput
-        value={name}
-        mode="outlined"
-        onChangeText={setName}
-        style={{
-          width: "80%",
-          marginBottom: 16,
-        }}
-      />
-
-      <Button
-        onPress={handleSave}
-        style={{
-          width: "80%",
-        }}
-      >
-        登録
-      </Button>
-    </View>
-  );
 }
 
-export default CreateProfileScreen;
+const styles = StyleSheet.create({ form: { flex: 1, justifyContent: "center", padding: 20, gap: 12 } });

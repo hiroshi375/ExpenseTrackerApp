@@ -5,10 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const stack = "amplify-expensetrackerapp-satouhiroshi-sandbox-5a2597929c";
 const tableType = "Custom::AmplifyDynamoDBTable";
-const approvalTableAdditions = new Map([
-    ["data7552DF31/amplifyDataApprovalRequestNestedStackApprovalRequestNestedStackResourceF7FCC24D/ApprovalRequestTable", "ApprovalRequest"],
-    ["data7552DF31/amplifyDataApprovalHistoryNestedStackApprovalHistoryNestedStackResource62E55D84/ApprovalHistoryTable", "ApprovalHistory"],
-]);
+const incomeTableLocation = "data7552DF31/amplifyDataIncomeNestedStackIncomeNestedStackResource40EEC5C2/IncomeTable";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 function collect(template, parents, resources, readNested) {
@@ -100,22 +97,30 @@ function inspect(before, after) {
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
-        if (!current && next?.Type === tableType && approvalTableAdditions.has(id)) {
-            const model = approvalTableAdditions.get(id);
+        if (!current && next?.Type === tableType && id === incomeTableLocation) {
             const proposed = next.Properties;
             const source = transaction?.Properties;
             const nameParts = source?.tableName?.["Fn::Join"]?.[1];
             const expectedName = nameParts?.length === 3 && nameParts[0] === "Transaction-" &&
                 nameParts[1]?.Ref && nameParts[2] === "-NONE"
-                ? { "Fn::Join": ["", [`${model}-`, nameParts[1], "-NONE"]] }
+                ? { "Fn::Join": ["", ["Income-", nameParts[1], "-NONE"]] }
                 : null;
+            const [index] = proposed?.globalSecondaryIndexes ?? [];
+            const expectedKey = (hash, range) => [
+                { attributeName: hash, keyType: "HASH" },
+                { attributeName: range, keyType: "RANGE" },
+            ];
             if (!expectedName || !source.ServiceToken ||
                 !isDeepStrictEqual(proposed?.tableName, expectedName) ||
                 !isDeepStrictEqual(proposed.ServiceToken, source.ServiceToken) ||
-                !hasTableSafeguards(proposed)) {
-                failures.push(`${id}: approved addition has an unexpected table name, provider or safeguards.`);
+                !hasTableSafeguards(proposed) ||
+                !isDeepStrictEqual(proposed.keySchema, expectedKey("groupId", "incomeId")) ||
+                proposed.globalSecondaryIndexes?.length !== 1 ||
+                index?.indexName !== "incomeByGroupDate" ||
+                !isDeepStrictEqual(index.keySchema, expectedKey("groupId", "dateIncomeKey"))) {
+                failures.push(`${id}: Income addition has an unexpected table name, provider, safeguards, key or index.`);
             } else {
-                additions.push(model);
+                additions.push("Income");
             }
             continue;
         }

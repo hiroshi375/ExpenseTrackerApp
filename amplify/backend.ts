@@ -5,6 +5,7 @@ import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { TRANSACTION_GROUP_INDEX } from "./data/transactionIndexes";
+import { INCOME_DATE_INDEX } from "./data/incomeIndexes";
 import { householdGroupApi } from "./functions/householdGroupApi/resource";
 import { OCR_MODEL_ID, OCR_PROFILE_ID } from "./functions/receiptRecognition/model";
 import { receiptRecognition } from "./functions/receiptRecognition/resource";
@@ -88,6 +89,22 @@ householdGroupLambda.addToRolePolicy(
     resources: [`${Transaction.tableArn}/index/${TRANSACTION_GROUP_INDEX}`],
   }),
 );
+const { Income } = backend.data.resources.tables;
+backend.householdGroupApi.addEnvironment("INCOME_TABLE_NAME", Income.tableName);
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:GetItem"],
+  resources: [Income.tableArn],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:PutItem"],
+  resources: [Income.tableArn],
+  conditions: { StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" } },
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:Query"],
+  resources: [`${Income.tableArn}/index/${INCOME_DATE_INDEX}`],
+}));
+
 const { ApprovalRequest, ApprovalHistory } = backend.data.resources.tables;
 householdGroupLambda.addToRolePolicy(
   new PolicyStatement({

@@ -1,3 +1,4 @@
+import { handleIncome, type IncomeEvent } from "./income";
 import { getMonthlyGroupExpenseSummary, type MonthlySummaryEvent } from "./getMonthlyGroupExpenseSummary";
 import { listGroupCategories, type ListCategoriesEvent } from "./groupCategories";
 import { manageGroupCategory, type CategoryEvent } from "./manageGroupCategory";
@@ -36,6 +37,7 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | IncomeEvent
     | MonthlySummaryEvent
     | CategoryEvent
     | ListCategoriesEvent
@@ -60,6 +62,15 @@ export const handler = async (event: ResolverEvent) => {
         process.env;
     if (!COGNITO_ISSUER || !GROUP_MEMBER_TABLE_NAME || !HOUSEHOLD_GROUP_TABLE_NAME) {
         throw new Error("Household group authorization is not configured.");
+    }
+
+    if (event.fieldName === "createGroupIncome" || event.fieldName === "updateGroupIncome" ||
+        event.fieldName === "getGroupIncome" || event.fieldName === "listGroupIncome") {
+        const income = process.env.INCOME_TABLE_NAME;
+        if (!income) throw new Error("Income storage is not configured.");
+        return handleIncome(event, COGNITO_ISSUER, {
+            income, membership: GROUP_MEMBER_TABLE_NAME, group: HOUSEHOLD_GROUP_TABLE_NAME,
+        });
     }
 
     if (event.fieldName === "getMonthlyGroupExpenseSummary") {

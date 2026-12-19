@@ -5,11 +5,13 @@ import {
     type InitialState,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { getCurrentUser } from "aws-amplify/auth";
-import { generateClient } from "aws-amplify/data";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import type { Schema } from "../../amplify/data/resource";
+import HomeScreen from "../screens/HomeScreen";
+import IncomeFormScreen from "../screens/IncomeFormScreen";
+import IncomeListScreen from "../screens/IncomeListScreen";
+import ManagementScreen from "../screens/ManagementScreen";
+import { getMyProfile } from "../services/profileService";
 import ApprovalList from "../screens/ApprovalList";
 import CreateProfileScreen from "../screens/CreateProfileScreen";
 import ExpenseCreate from "../screens/ExpenseCreate";
@@ -21,8 +23,6 @@ import MonthlyExpenseDashboard from "../screens/MonthlyExpenseDashboard";
 import GroupCategoryManagementScreen from "../screens/GroupCategoryManagementScreen";
 import ReceiptCameraScreen from "../screens/ReceiptCameraScreen";
 
-const client = generateClient<Schema>();
-
 const NAVIGATION_STATE_KEY = "expense-tracker-navigation-state-v1";
 
 export type SplitExpenseItem = {
@@ -33,6 +33,11 @@ export type SplitExpenseItem = {
 };
 
 export type RootStackParamList = {
+    Home: { month?: string; savedIncome?: { groupId: string; userId: string; incomeId: string } } | undefined;
+    Management: undefined;
+    IncomeList: { groupId: string; groupName: string; userId: string; month: string; savedIncomeId?: string };
+    IncomeCreate: { groupId: string; groupName: string; userId: string; incomeId?: string; returnToIncomeList?: boolean };
+    Profile: undefined;
     ExpenseList: undefined;
     ExpenseCreate:
         | {
@@ -42,7 +47,7 @@ export type RootStackParamList = {
               capturedImageHeight?: number;
           }
         | undefined;
-    HouseholdGroupManagement: undefined;
+    HouseholdGroupManagement: { returnTo?: "Home" | "Management" } | undefined;
     MonthlyExpenseDashboard: { groupId: string; groupName: string };
     GroupCategoryManagement: { groupId: string; groupName: string };
     HouseholdGroupCreate: undefined;
@@ -87,36 +92,8 @@ export default function RootNavigator() {
 
     const checkProfile = async () => {
         try {
-            const user = await getCurrentUser();
-
-            const email = user.signInDetails?.loginId;
-
-            if (!email) {
-                return;
-            }
-
-            // -----------------------------
-            // Userテーブル確認
-            // -----------------------------
-            const result = await client.models.User.list({
-                filter: {
-                    email: {
-                        eq: email,
-                    },
-                },
-                authMode: "userPool",
-            });
-
-            console.log("User Check:", JSON.stringify(result, null, 2));
-
-            // -----------------------------
-            // 初回ログイン判定
-            // -----------------------------
-            if (result.data.length === 0) {
+            if (!(await getMyProfile())) {
                 setNeedsProfile(true);
-
-                // 初回プロフィール登録画面に行く場合は、
-                // 古いNavigation状態を使わない
                 await AsyncStorage.removeItem(NAVIGATION_STATE_KEY);
             }
         } catch (e) {
@@ -131,7 +108,16 @@ export default function RootNavigator() {
             const savedState = await AsyncStorage.getItem(NAVIGATION_STATE_KEY);
 
             if (savedState) {
-                setInitialNavigationState(JSON.parse(savedState));
+                const state = JSON.parse(savedState) as InitialState;
+                if (state.routes.length && !state.routes.some((route) => route.name === "Home")) {
+                    setInitialNavigationState({
+                        ...state,
+                        index: (state.index ?? state.routes.length - 1) + 1,
+                        routes: [{ name: "Home" }, ...state.routes],
+                    });
+                } else {
+                    setInitialNavigationState(state);
+                }
             }
         } catch (e) {
             console.error("Navigation state restore error:", e);
@@ -168,6 +154,7 @@ export default function RootNavigator() {
             <CreateProfileScreen
                 onComplete={async () => {
                     await AsyncStorage.removeItem(NAVIGATION_STATE_KEY);
+                    setInitialNavigationState(undefined);
                     setNeedsProfile(false);
                 }}
             />
@@ -189,7 +176,14 @@ export default function RootNavigator() {
                 });
             }}
         >
-            <Stack.Navigator initialRouteName="ExpenseList">
+            <Stack.Navigator initialRouteName="Home">
+                <Stack.Screen name="Home" component={HomeScreen} options={{ title: "ホーム" }} />
+                <Stack.Screen name="Management" component={ManagementScreen} options={{ title: "管理" }} />
+                <Stack.Screen name="IncomeList" component={IncomeListScreen} options={{ title: "収入明細" }} />
+                <Stack.Screen name="IncomeCreate" component={IncomeFormScreen} options={({ route }) => ({ title: route.params.incomeId === undefined ? "収入登録" : "収入を編集" })} />
+                <Stack.Screen name="Profile" options={{ title: "プロフィール登録" }}>
+                    {({ navigation }) => <CreateProfileScreen onComplete={() => navigation.popTo("Home")} />}
+                </Stack.Screen>
                 <Stack.Screen
                     name="ExpenseList"
                     component={ExpenseList}

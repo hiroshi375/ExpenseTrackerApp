@@ -446,7 +446,7 @@ function ExpenseForm({ route }: Props) {
                             if (errors?.length || data !== expenseId) throw new Error("Expense deletion failed.");
                             if (navigation.isFocused()) {
                                 if (navigation.canGoBack()) navigation.goBack();
-                                else navigation.reset({ index: 0, routes: [{ name: "ExpenseList" }] });
+                                else navigation.reset({ index: 1, routes: [{ name: "Home" }, { name: "ExpenseList" }] });
                             }
                         } catch {
                             if (navigation.isFocused()) {
@@ -540,8 +540,8 @@ function ExpenseForm({ route }: Props) {
             Alert.alert("成功", expenseId ? "更新しました" : "登録しました");
 
             navigation.reset({
-                index: 0,
-                routes: [{ name: "ExpenseList" }],
+                index: 1,
+                routes: [{ name: "Home" }, { name: "ExpenseList" }],
             });
         } catch (e) {
             console.error(e);

@@ -1,18 +1,19 @@
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useCallback, useRef, useState } from "react";
-import { Alert, FlatList, StyleSheet, View } from "react-native";
+import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
 import {
     ActivityIndicator,
     Button,
     Card,
     Dialog,
+    IconButton,
     Portal,
-    RadioButton,
+    useTheme,
     Text,
     TextInput,
 } from "react-native-paper";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import {
@@ -26,7 +27,9 @@ type Props = NativeStackScreenProps<
     "HouseholdGroupManagement"
 >;
 
-export default function HouseholdGroupManagementScreen({ navigation }: Props) {
+export default function HouseholdGroupManagementScreen({ navigation, route }: Props) {
+    const { bottom } = useSafeAreaInsets();
+    const { colors } = useTheme();
     const [groups, setGroups] = useState<HouseholdGroupListItem[]>([]);
 
     const [currentGroupId, setCurrentGroupIdState] = useState<string | null>(
@@ -106,7 +109,7 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
                 return;
             }
 
-            Alert.alert("グループを変更しました", `「${group.name}」を使用します。`);
+            navigation.popTo(route.params?.returnTo ?? "ExpenseList");
         } catch (error) {
             console.error("[HouseholdGroupManagement] select error:", error);
             if (focusVersion.current === version) {
@@ -169,18 +172,20 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
     return (
         <View style={styles.container}>
             <View style={styles.header}>
-                <Text variant="titleLarge">家計簿グループ</Text>
-
-                <Text variant="bodyMedium" style={styles.description}>
-                    使用する家計簿グループを選択してください。
-                </Text>
+                <Text variant="bodyMedium" style={styles.description}>使用するグループを選択</Text>
+                <Button mode="contained-tonal" compact icon="plus"
+                    accessibilityLabel="新しいグループを作成"
+                    contentStyle={styles.createButton}
+                    onPress={() => navigation.navigate("HouseholdGroupCreate")}>
+                    新規作成
+                </Button>
             </View>
 
             <FlatList
                 data={groups}
                 keyExtractor={(item) => item.groupId}
                 contentContainerStyle={
-                    groups.length === 0 ? styles.emptyList : styles.list
+                    [groups.length === 0 ? styles.emptyList : styles.list, { paddingBottom: bottom + 8 }]
                 }
                 ListEmptyComponent={
                     <View style={styles.emptyContainer}>
@@ -202,85 +207,49 @@ export default function HouseholdGroupManagementScreen({ navigation }: Props) {
                     const selecting = item.groupId === selectingGroupId;
 
                     return (
-                        <Card
-                            mode={selected ? "elevated" : "outlined"}
-                            style={styles.card}
-                            onPress={() => {
-                                void handleSelectGroup(item);
-                            }}
-                        >
-                            <Card.Content>
-                                <View style={styles.groupRow}>
-                                    <RadioButton
-                                        value={item.groupId}
-                                        status={
-                                            selected ? "checked" : "unchecked"
-                                        }
-                                        onPress={() => {
-                                            void handleSelectGroup(item);
-                                        }}
-                                        disabled={selectingGroupId !== null}
-                                    />
-
-                                    <View style={styles.groupContent}>
-                                        <Text
-                                            variant="titleMedium"
-                                            style={styles.groupName}
-                                        >
-                                            {item.name}
-                                        </Text>
-
-                                        <Text variant="bodySmall">
-                                            権限：
-                                            {formatRole(item.role)}
-                                        </Text>
-
-                                        {selected && (
-                                            <Text
-                                                variant="bodySmall"
-                                                style={styles.currentLabel}
-                                            >
-                                                現在使用中
-                                            </Text>
-                                        )}
-
-                                        {selecting && (
-                                            <ActivityIndicator
-                                                size="small"
-                                                style={styles.selecting}
-                                            />
+                        <Card mode="outlined" style={styles.card}>
+                            <View style={styles.groupRow}>
+                                <Pressable
+                                    style={styles.groupSelect}
+                                    accessibilityRole="radio"
+                                    accessibilityLabel={`${item.name}、${formatRole(item.role)}`}
+                                    accessibilityState={{ checked: selected, disabled: selectingGroupId !== null }}
+                                    disabled={selectingGroupId !== null}
+                                    onPress={() => void handleSelectGroup(item)}
+                                >
+                                    <View style={styles.indicator}>
+                                        {selecting ? <ActivityIndicator size="small" /> : (
+                                            <View style={[styles.radio, { borderColor: selected ? colors.primary : colors.outline }]}>
+                                                {selected && <View style={[styles.radioDot, { backgroundColor: colors.primary }]} />}
+                                            </View>
                                         )}
                                     </View>
-                                </View>
+                                    <View style={styles.groupContent}>
+                                        <Text variant="titleSmall" style={styles.groupName} numberOfLines={1}>
+                                            {item.name}
+                                        </Text>
+                                        <Text variant="bodySmall" numberOfLines={1}>
+                                            {formatRole(item.role)}{selected ? " · 現在使用中" : ""}
+                                        </Text>
+                                    </View>
+                                </Pressable>
                                 {item.role === "OWNER" && (
-                                    <Button
+                                    <IconButton icon="pencil-outline" mode="outlined"
+                                        accessibilityLabel={`${item.name}のグループ名を変更`}
+                                        style={styles.renameButton}
                                         onPress={() => {
                                             setRenameTarget(item);
                                             setNewName(item.name);
                                         }}
                                         disabled={selectingGroupId !== null}
-                                    >
-                                        グループ名を変更
-                                    </Button>
+                                    />
                                 )}
-                            </Card.Content>
+                            </View>
                         </Card>
                     );
                 }}
             />
 
-            <SafeAreaView edges={["bottom"]} style={styles.footer}>
-                <Button
-                    mode="contained"
-                    icon="plus"
-                    onPress={() => navigation.navigate("HouseholdGroupCreate")}
-                    contentStyle={{
-                        paddingVertical: 6,
-                    }}
-                >
-                    新しいグループを作成
-                </Button>
-            </SafeAreaView>
             <Portal>
                 <Dialog
                     visible={renameTarget !== null}
@@ -350,22 +319,10 @@ const styles = StyleSheet.create({
         marginTop: 12,
     },
 
-    header: {
-        paddingHorizontal: 16,
-        paddingTop: 16,
-        paddingBottom: 8,
-    },
-
-    description: {
-        marginTop: 6,
-        color: "#666666",
-    },
-
-    list: {
-        paddingHorizontal: 16,
-        paddingBottom: 16,
-    },
-
+    header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
+    description: { flex: 1 },
+    createButton: { minHeight: 44 },
+    list: { paddingHorizontal: 12 },
     emptyList: {
         flexGrow: 1,
     },
@@ -383,39 +340,13 @@ const styles = StyleSheet.create({
         color: "#666666",
     },
 
-    card: {
-        marginTop: 10,
-    },
-
-    groupRow: {
-        flexDirection: "row",
-        alignItems: "center",
-    },
-
-    groupContent: {
-        flex: 1,
-        marginLeft: 4,
-    },
-
-    groupName: {
-        fontWeight: "700",
-    },
-
-    currentLabel: {
-        marginTop: 4,
-        color: "#1976d2",
-        fontWeight: "700",
-    },
-
-    selecting: {
-        marginTop: 6,
-        alignSelf: "flex-start",
-    },
-
-    footer: {
-        paddingHorizontal: 16,
-        paddingTop: 10,
-        paddingBottom: 24,
-        backgroundColor: "#ffffff",
-    },
+    card: { marginTop: 4 },
+    groupRow: { flexDirection: "row", alignItems: "center" },
+    groupSelect: { flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", paddingVertical: 4 },
+    indicator: { width: 44, alignItems: "center", justifyContent: "center" },
+    radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+    radioDot: { width: 8, height: 8, borderRadius: 4 },
+    groupContent: { flex: 1, paddingRight: 4 },
+    groupName: { fontWeight: "700" },
+    renameButton: { width: 44, height: 44, margin: 2 },
 });
