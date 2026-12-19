@@ -1,49 +1,30 @@
 import "../config/amplifyInit";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getCurrentUser, signOut } from "aws-amplify/auth";
+import { getCurrentUser } from "aws-amplify/auth";
 import { generateClient } from "aws-amplify/data";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
-    Alert,
     FlatList,
     RefreshControl,
     StyleSheet,
     View,
 } from "react-native";
-import { Button, Card, FAB, Surface, Text } from "react-native-paper";
+import { Button, Card, FAB, Text } from "react-native-paper";
 import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 
 import { formatCategoryLabel, type GroupCategoryItem } from "../services/categoryLabels";
 import { listGroupCategories } from "../services/groupCategoryService";
+import { filterGroupExpenses, formatExpenseDateInJapan, type ExpenseSearchFilters } from "../services/expenseSearch";
 import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
+import PrimaryNavigation from "./PrimaryNavigation";
+import ExpenseSearchControls, { hasExpenseSearchFilters } from "./ExpenseSearchControls";
 import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
 const client = generateClient<Schema>();
-
-const NAVIGATION_STATE_KEY = "expense-tracker-navigation-state-v1";
-
-const handleSignOut = async () => {
-    try {
-        // 保存済みのNavigation状態を削除
-        // これをしないと、次回ログイン時に前回のExpenseCreateなどへ復元される可能性がある
-        await AsyncStorage.removeItem(NAVIGATION_STATE_KEY);
-        await signOut();
-    } catch (e) {
-        console.error(e);
-        Alert.alert("エラー", "サインアウトに失敗しました");
-    }
-};
-
-// 長すぎるテキストは省略するユーティリティ関数
-const truncateText = (text: string | null | undefined, maxLength: number) => {
-    if (!text) return "";
-    return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
-};
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseList">;
 
@@ -56,6 +37,12 @@ export default function ExpenseList({ navigation }: Props) {
     const [groupName, setGroupName] = useState<string | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [canApprove, setCanApprove] = useState(false);
+    const [filters, setFilters] = useState<ExpenseSearchFilters>({});
+    const filterScope = useRef<{ userId: string; groupId: string | null } | undefined>(undefined);
+    const { items: filteredExpenses, categoryFilterUnavailable } = useMemo(
+        () => filterGroupExpenses(expenses, filters, categoryItems),
+        [expenses, filters, categoryItems],
+    );
     const requestId = useRef(0);
 
     const fetchExpenses = useCallback(async () => {
@@ -79,8 +66,13 @@ export default function ExpenseList({ navigation }: Props) {
             const categoryResult = await categoryRequest;
             const currentUser = await getCurrentUser();
             if (request === requestId.current && userId === currentUser.userId) {
+                const nextGroupId = group?.groupId ?? null;
+                if (filterScope.current?.userId !== userId || filterScope.current.groupId !== nextGroupId) {
+                    filterScope.current = { userId, groupId: nextGroupId };
+                    setFilters({});
+                }
                 setGroupName(group?.name ?? null);
-                setGroupId(group?.groupId ?? null);
+                setGroupId(nextGroupId);
                 setCategoryItems(categoryResult?.items ?? null);
                 setCanApprove(group !== null && canReviewGroupExpenses(group.role));
                 setExpenses(items.map((item) => ({
@@ -111,21 +103,6 @@ export default function ExpenseList({ navigation }: Props) {
     };
 
     // -----------------------------
-    // 日付フォーマット
-    // -----------------------------
-    const formatDate = (value: string) => {
-        const d = new Date(value);
-
-        const yyyy = d.getFullYear();
-        const mm = String(d.getMonth() + 1).padStart(2, "0");
-        const dd = String(d.getDate()).padStart(2, "0");
-        const hh = String(d.getHours()).padStart(2, "0");
-        const min = String(d.getMinutes()).padStart(2, "0");
-
-        return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
-    };
-
-    // -----------------------------
     // フォーカス時にデータ再取得
     // -----------------------------
     useFocusEffect(
@@ -135,44 +112,12 @@ export default function ExpenseList({ navigation }: Props) {
                 requestId.current += 1;
                 setExpenses([]);
                 setGroupName(null);
-        setGroupId(null);
-        setCategoryItems(null);
+                setGroupId(null);
+                setCategoryItems(null);
                 setCanApprove(false);
             };
         }, [fetchExpenses]),
     );
-
-    // -----------------------------
-    // スタイル
-    // -----------------------------
-    const styles = StyleSheet.create({
-        row: {
-            flexDirection: "row",
-            justifyContent: "space-between",
-            marginTop: 2, // ←高さ圧縮のポイント
-        },
-        left: {
-            fontSize: 13,
-        },
-        right: {
-            fontSize: 13,
-            textAlign: "right",
-        },
-        center: {
-            fontSize: 13,
-            textAlign: "center",
-        },
-        status: {
-            fontSize: 12,
-            color: "gray",
-        },
-        ocr: {
-            flex: 1,
-            fontSize: 12,
-            textAlign: "center",
-            color: "blue",
-        },
-    });
 
     return (
         <View style={{ flex: 1 }}>
@@ -193,19 +138,49 @@ export default function ExpenseList({ navigation }: Props) {
                     )}
                 </View>
             )}
+            {groupId && <ExpenseSearchControls key={groupId} filters={filters}
+                categories={categoryItems} onChange={setFilters} />}
+            {groupId && categoryFilterUnavailable && (
+                <Text style={{ marginHorizontal: 10 }}>
+                    カテゴリ条件は保留中です。経費リストを下に引いて再取得してください。
+                </Text>
+            )}
+            <View style={styles.toolbar}>
+                <View style={styles.toolbarActions}>
+                    <Button compact mode="elevated" icon="account-group-outline"
+                        style={styles.toolbarPill} buttonColor="#574680" textColor="#ffffff" hitSlop={{ top: 5, bottom: 5 }}
+                        contentStyle={styles.toolbarButton} labelStyle={styles.toolbarLabel}
+                        onPress={() => navigation.navigate("HouseholdGroupManagement")}>
+                        グループ管理
+                    </Button>
+                    {canApprove && (
+                        <Button compact mode="elevated" icon="clipboard-check-outline"
+                            style={styles.toolbarPill} buttonColor="#286258" textColor="#ffffff" hitSlop={{ top: 5, bottom: 5 }}
+                            contentStyle={styles.toolbarButton} labelStyle={styles.toolbarLabel}
+                            onPress={() => navigation.navigate("ApprovalList")}>
+                            経費承認
+                        </Button>
+                    )}
+                </View>
+                <FAB icon="plus" size="small" style={styles.addButton} accessibilityLabel="支出を追加"
+                    onPress={() => navigation.navigate("ExpenseCreate")} />
+            </View>
             <FlatList
+                keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={refreshing ? null : (
                     <View style={{ margin: 10 }}>
                         <Text>{loadFailed
                             ? "支出一覧を取得できませんでした。"
                             : groupName === null
                                 ? "家計簿グループ管理で使用するグループを選択してください。"
-                                : "このグループに支出はありません。"}</Text>
+                                : expenses.length > 0 && hasExpenseSearchFilters(filters)
+                                    ? "条件に一致する支出がありません。"
+                                    : "このグループに支出はありません。"}</Text>
                         {loadFailed && <Button onPress={fetchExpenses}>再試行</Button>}
                     </View>
                 )}
                 style={{ flex: 1 }}
-                data={expenses}
+                data={filteredExpenses}
                 keyExtractor={(item) => item.id}
                 refreshControl={
                     <RefreshControl
@@ -215,205 +190,57 @@ export default function ExpenseList({ navigation }: Props) {
                 }
                 renderItem={({ item }) => (
                     <Card
-                        mode="elevated"
-                        onPress={() => {
-                            navigation.navigate("ExpenseCreate", {
-                                expenseId: item.id,
-                            });
-                        }}
-                        style={{
-                            margin: 10,
-                            marginBottom: 2,
-                        }}
+                        mode="outlined"
+                        onPress={() => navigation.navigate("ExpenseCreate", { expenseId: item.id })}
+                        style={styles.card}
                     >
-                        <Card.Content
-                            style={{
-                                paddingVertical: 6,
-                                paddingHorizontal: 10,
-                            }}
-                        >
-                            {/* 1行目 */}
+                        <Card.Content style={styles.cardContent}>
                             <View style={styles.row}>
-                                <Text style={styles.left}>
-                                    {truncateText(item.title, 18)}
+                                <Text numberOfLines={1} style={styles.title}>{item.title}</Text>
+                                <Text numberOfLines={1} style={styles.store}>{item.storeName}</Text>
+                            </View>
+                            <View style={styles.row}>
+                                <Text numberOfLines={1} style={styles.amount}>{formatAmount(item.amount)}</Text>
+                                <Text numberOfLines={1} style={styles.date}>{formatExpenseDateInJapan(item.transactionDate)}</Text>
+                            </View>
+                            <View style={styles.row}>
+                                <Text numberOfLines={1} variant="bodySmall" style={styles.category}>
+                                    {categoryItems || !item.categoryId || item.categoryId === "default"
+                                        ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
+                                        : "カテゴリ取得不可"}
                                 </Text>
-                                <Text style={styles.right}>
-                                    {truncateText(item.storeName, 13)}
+                                <Text numberOfLines={1} variant="bodySmall" style={styles.approval}>
+                                    {formatExpenseApprovalState(item.approvalState)}
                                 </Text>
                             </View>
-
-                            <Text variant="bodySmall">
-                                {categoryItems || !item.categoryId || item.categoryId === "default"
-                                    ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
-                                    : "カテゴリ取得不可"}
-                            </Text>
-
-                            {/* 2行目 */}
                             <View style={styles.row}>
-                                <Text style={styles.left}>
-                                    {formatAmount(item.amount)}
+                                <Text numberOfLines={1} variant="bodySmall" style={styles.category}>
+                                    {[item.paymentMethod, item.userName, item.receiptImage ? "OCR" : null].filter(Boolean).join(" · ")}
                                 </Text>
-                                <Text style={styles.right}>
-                                    {formatDate(item.transactionDate)}
-                                </Text>
-                            </View>
-
-                            {/* 3行目 */}
-                            <View style={styles.row}>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={styles.left}>
-                                        {item.paymentMethod}
-                                    </Text>
-                                </View>
-
-                                <View style={{ flex: 1 }}>
-                                    <Text style={styles.center}>
-                                        {item.userName}
-                                    </Text>
-                                </View>
-
-                                <View style={{ flex: 1 }}>
-                                    <Text
-                                        style={{
-                                            fontSize: 12,
-                                            color: "blue",
-                                            textAlign: "center",
-                                        }}
-                                    >
-                                        {item.receiptImage ? "OCR" : ""}
-                                    </Text>
-                                </View>
-
-                                <View style={{ flex: 1 }}>
-                                    <Text
-                                        style={{
-                                            fontSize: 12,
-                                            textAlign: "right",
-                                            color:
-                                                item.approvalState === "APPROVED" || item.approvalState === "LEGACY_APPROVED"
-                                                    ? "green"
-                                                    : item.approvalState === "REJECTED" || item.approvalState === "LEGACY_REJECTED"
-                                                      ? "red"
-                                                      : "gray",
-                                        }}
-                                    >
-                                        {formatExpenseApprovalState(
-                                            item.approvalState,
-                                        )}
-                                    </Text>
-                                </View>
                             </View>
                         </Card.Content>
                     </Card>
                 )}
             />
-
-            {/* 家計簿グループ作成ボタン */}
-            <Surface
-                elevation={4}
-                style={{
-                    alignSelf: "center",
-                    width: "90%",
-                    marginTop: 6,
-                    marginBottom: 6,
-                    borderRadius: 12,
-                    overflow: "hidden",
-                }}
-            >
-                <Button
-                    mode="outlined"
-                    onPress={() =>
-                        navigation.navigate("HouseholdGroupManagement")
-                    }
-                    textColor="#4f5f6f"
-                    contentStyle={{
-                        paddingVertical: 8,
-                    }}
-                    labelStyle={{
-                        fontSize: 16,
-                        fontWeight: "bold",
-                    }}
-                    style={{
-                        borderRadius: 12,
-                    }}
-                >
-                    家計簿グループ管理
-                </Button>
-            </Surface>
-
-            {/* 承認画面へボタン */}
-            {canApprove && (
-                <Surface
-                    elevation={4}
-                    style={{
-                        alignSelf: "center",
-                        width: "90%",
-                        marginTop: 6,
-                        marginBottom: 12,
-                        borderRadius: 12,
-                        overflow: "hidden",
-                    }}
-                >
-                    <Button
-                        mode="contained"
-                        onPress={() => navigation.navigate("ApprovalList")}
-                        buttonColor="#4f5f6f"
-                        textColor="#ffffff"
-                        contentStyle={{
-                            paddingVertical: 8,
-                        }}
-                        labelStyle={{
-                            fontSize: 16,
-                            fontWeight: "bold",
-                        }}
-                        style={{ marginTop: 8, borderRadius: 12 }}
-                    >
-                        承認画面へ
-                    </Button>
-                </Surface>
-            )}
-            {/* サインアウトボタン */}
-            <Surface
-                elevation={4}
-                style={{
-                    alignSelf: "center",
-                    width: "90%",
-                    marginTop: 8,
-                    marginBottom: 60,
-                    borderRadius: 12,
-                    overflow: "hidden",
-                }}
-            >
-                <Button
-                    mode="contained"
-                    onPress={handleSignOut}
-                    buttonColor="#4f5f6f"
-                    textColor="#ffffff"
-                    contentStyle={{
-                        paddingVertical: 8,
-                    }}
-                    labelStyle={{
-                        fontSize: 16,
-                        fontWeight: "bold",
-                        letterSpacing: 0.5,
-                    }}
-                    style={{
-                        borderRadius: 12,
-                    }}
-                >
-                    サインアウト
-                </Button>
-            </Surface>
-
-            <FAB
-                icon="plus"
-                style={{
-                    position: "absolute",
-                    right: 20,
-                    bottom: 90,
-                }}
-                onPress={() => navigation.navigate("ExpenseCreate")}
-            />
+            <PrimaryNavigation navigation={navigation} current="ExpenseList" />
         </View>
     );
 }
+
+const styles = StyleSheet.create({
+    card: { marginHorizontal: 10, marginVertical: 2 },
+    cardContent: { paddingHorizontal: 10, paddingVertical: 4 },
+    row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", columnGap: 8 },
+    title: { flex: 1, fontWeight: "600" },
+    store: { maxWidth: "38%", textAlign: "right" },
+    amount: { flex: 1, fontWeight: "600" },
+    date: { textAlign: "right" },
+    category: { flex: 1 },
+    approval: { maxWidth: "55%", textAlign: "right" },
+    toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, columnGap: 4 },
+    toolbarActions: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 4 },
+    toolbarPill: { borderRadius: 11, marginVertical: 5 },
+    toolbarButton: { minHeight: 34 },
+    toolbarLabel: { marginVertical: 2, marginHorizontal: 8, fontWeight: "600" },
+    addButton: { elevation: 0 },
+});
