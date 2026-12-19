@@ -10,7 +10,7 @@ import {
     StyleSheet,
     View,
 } from "react-native";
-import { Button, Card, FAB, Text } from "react-native-paper";
+import { Button, Card, FAB, Text, useTheme } from "react-native-paper";
 import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
 import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
@@ -22,13 +22,14 @@ import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
 
 import PrimaryNavigation from "./PrimaryNavigation";
 import ExpenseSearchControls, { hasExpenseSearchFilters } from "./ExpenseSearchControls";
-import { formatExpenseApprovalState } from "./expenseApprovalLabels";
+import { formatExpenseApprovalState, getExpenseApprovalColor } from "./expenseApprovalLabels";
 
 const client = generateClient<Schema>();
 
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseList">;
 
 export default function ExpenseList({ navigation }: Props) {
+    const { dark, colors } = useTheme();
     type ExpenseRow = Schema["GroupExpenseListItem"]["type"] & { userName: string };
     const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
     const [refreshing, setRefreshing] = useState(false);
@@ -209,7 +210,9 @@ export default function ExpenseList({ navigation }: Props) {
                                         ? formatCategoryLabel(item.categoryId, categoryItems ?? [])
                                         : "カテゴリ取得不可"}
                                 </Text>
-                                <Text numberOfLines={1} variant="bodySmall" style={styles.approval}>
+                                <Text numberOfLines={1} variant="bodySmall" style={[styles.approval, {
+                                    color: getExpenseApprovalColor(item.approvalState, dark, colors.onSurfaceVariant),
+                                }]}>
                                     {formatExpenseApprovalState(item.approvalState)}
                                 </Text>
                             </View>
@@ -236,7 +239,7 @@ const styles = StyleSheet.create({
     amount: { flex: 1, fontWeight: "600" },
     date: { textAlign: "right" },
     category: { flex: 1 },
-    approval: { maxWidth: "55%", textAlign: "right" },
+    approval: { maxWidth: "55%", textAlign: "right", fontWeight: "600" },
     toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, columnGap: 4 },
     toolbarActions: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 4 },
     toolbarPill: { borderRadius: 11, marginVertical: 5 },

@@ -17,3 +17,29 @@ const labels: Record<ApprovalState, string> = {
 export function formatExpenseApprovalState(state: ApprovalState | null | undefined) {
     return labels[state ?? "UNKNOWN"];
 }
+
+const approvalColors = {
+    approved: { light: "#197746", dark: "#A2E7C4" },
+    pending: { light: "#825000", dark: "#F5CB80" },
+    rejected: { light: "#9C2639", dark: "#FFB0BC" },
+    superseded: { light: "#65419A", dark: "#D7B8FF" },
+};
+
+export function getExpenseApprovalColor(state: ApprovalState | null | undefined, dark: boolean, neutral: string) {
+    const scheme = dark ? "dark" : "light";
+    switch (state) {
+        case "APPROVED":
+        case "LEGACY_APPROVED":
+            return approvalColors.approved[scheme];
+        case "PENDING":
+        case "LEGACY_PENDING":
+            return approvalColors.pending[scheme];
+        case "REJECTED":
+        case "LEGACY_REJECTED":
+            return approvalColors.rejected[scheme];
+        case "SUPERSEDED":
+            return approvalColors.superseded[scheme];
+        default:
+            return neutral;
+    }
+}
