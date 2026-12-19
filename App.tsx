@@ -1,7 +1,9 @@
 import "./src/config/amplifyInit";
 
 import { Authenticator, withAuthenticator } from "@aws-amplify/ui-react-native";
+import { signIn } from "aws-amplify/auth";
 import { I18n } from "aws-amplify/utils";
+import { requireOptionalNativeModule } from "expo";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
 import { Provider as PaperProvider } from "react-native-paper";
@@ -80,7 +82,23 @@ function AndroidSignIn(props: ComponentProps<typeof Authenticator.SignIn>) {
     return <Authenticator.SignIn {...props} fields={fields} />;
 }
 
+const signInAutofill = Platform.OS === "android"
+    ? requireOptionalNativeModule<{ commit(): Promise<void> }>("SignInAutofill")
+    : null;
+
+const handleAndroidSignIn: typeof signIn = async (input) => {
+    const result = await signIn(input);
+    if (input.password && result.isSignedIn) {
+        // Complete the Android autofill session while Amplify still displays the sign-in fields.
+        await signInAutofill?.commit().catch(() => undefined);
+    }
+    return result;
+};
+
 export default withAuthenticator(
     App,
-    Platform.OS === "android" ? { components: { SignIn: AndroidSignIn } } : undefined,
+    Platform.OS === "android" ? {
+        components: { SignIn: AndroidSignIn },
+        services: { handleSignIn: handleAndroidSignIn },
+    } : undefined,
 );
