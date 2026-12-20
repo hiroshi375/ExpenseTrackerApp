@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const stack = "amplify-expensetrackerapp-satouhiroshi-sandbox-5a2597929c";
 const tableType = "Custom::AmplifyDynamoDBTable";
-const receiptRegistrationLocation = "receiptregistration18E8C1FA/ReceiptRegistration83050EC4";
+const groupMonthlyBudgetLocation = "monthlybudget093CE787/GroupMonthlyBudget9EA9530B";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 function collect(template, parents, resources, readNested) {
@@ -20,6 +20,7 @@ function collect(template, parents, resources, readNested) {
         } else if (
             resource.Type === tableType ||
             resource.Type === "AWS::DynamoDB::Table" ||
+            resource.Type === "AWS::DynamoDB::GlobalTable" ||
             (resource.Type === "AWS::Lambda::Function" &&
                 (resource.Properties?.Handler?.startsWith("amplify-table-manager-handler.") ||
                     /TableManagerCustomProvider/.test(id)))
@@ -84,7 +85,7 @@ function hasTableSafeguards(properties) {
         properties.deletionProtectionEnabled === true;
 }
 
-function isProtectedReceiptRegistration(resource) {
+function isProtectedGroupMonthlyBudget(resource) {
     if (resource?.Type !== "AWS::DynamoDB::Table" ||
         resource.DeletionPolicy !== "Retain" ||
         resource.UpdateReplacePolicy !== "Retain" ||
@@ -94,10 +95,16 @@ function isProtectedReceiptRegistration(resource) {
     // Tags do not define a table's identity, keys, or protection.
     const { Tags, ...properties } = resource.Properties;
     return isDeepStrictEqual(properties, {
-        AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+        AttributeDefinitions: [
+            { AttributeName: "groupId", AttributeType: "S" },
+            { AttributeName: "month", AttributeType: "S" },
+        ],
         BillingMode: "PAY_PER_REQUEST",
         DeletionProtectionEnabled: true,
-        KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+        KeySchema: [
+            { AttributeName: "groupId", KeyType: "HASH" },
+            { AttributeName: "month", KeyType: "RANGE" },
+        ],
     });
 }
 
@@ -113,8 +120,8 @@ function inspect(before, after) {
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
-        if (!current && id === receiptRegistrationLocation && isProtectedReceiptRegistration(next)) {
-            additions.push("ReceiptRegistration");
+        if (!current && id === groupMonthlyBudgetLocation && isProtectedGroupMonthlyBudget(next)) {
+            additions.push("GroupMonthlyBudget");
             continue;
         }
         if (!current || !next || current.Type !== next.Type) {
@@ -124,7 +131,7 @@ function inspect(before, after) {
 
         const old = current.Properties;
         const proposed = next.Properties;
-        if (next.Type === tableType || next.Type === "AWS::DynamoDB::Table") {
+        if (next.Type !== "AWS::Lambda::Function") {
             for (const key of ["DeletionPolicy", "UpdateReplacePolicy", "Condition"]) {
                 if (!isDeepStrictEqual(current[key], next[key])) {
                     failures.push(`${id}: ${key} changed.`);

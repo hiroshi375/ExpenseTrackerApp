@@ -2,16 +2,15 @@ import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { ActivityIndicator, Button, Card, IconButton, Text } from "react-native-paper";
+import { ActivityIndicator, Button, IconButton, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { loadMonthlyExpenseSummary, type MonthlyExpenseSummary } from "../services/monthlyExpenseSummaryService";
 
+import MonthlyBudgetPanel from "./MonthlyBudgetPanel";
+
 type Props = NativeStackScreenProps<RootStackParamList, "MonthlyExpenseDashboard">;
 type Result = { groupId: string; month: string; attempt: number; summary: MonthlyExpenseSummary | null };
-
-const amountFormat = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 20 });
-const yen = (amount: number) => amountFormat.format(amount) + "円";
 
 function currentMonthInJapan() {
     return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
@@ -45,7 +44,7 @@ export default function MonthlyExpenseDashboard({ route }: Props) {
     const [year, monthNumber] = month.split("-").map(Number);
     const retry = () => setAttempt((value) => value + 1);
     return (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom + 16 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: bottom + 16 }]}>
             <Text variant="titleMedium">{groupName}</Text>
             <View style={styles.monthRow}>
                 <IconButton icon="chevron-left" accessibilityLabel="前の月"
@@ -62,42 +61,8 @@ export default function MonthlyExpenseDashboard({ route }: Props) {
                     <Button mode="outlined" onPress={retry}>再試行</Button>
                 </View>
             )}
-            {current?.summary && <MonthlyExpenseTotals summary={current.summary} />}
+            {current?.summary && <MonthlyBudgetPanel key={groupId + "/" + month} groupId={groupId} summary={current.summary} />}
         </ScrollView>
-    );
-}
-
-function MonthlyExpenseTotals({ summary }: { summary: MonthlyExpenseSummary }) {
-    return (
-        <>
-            <Card mode="outlined">
-                <Card.Content style={styles.totals}>
-                    <Text variant="titleMedium">支出合計</Text>
-                    <Text variant="headlineMedium">{yen(summary.totalAmount)}</Text>
-                    <Text variant="bodyMedium">{summary.expenseCount}件</Text>
-                </Card.Content>
-            </Card>
-            <Text variant="titleMedium">カテゴリ別内訳</Text>
-            {summary.expenseCount === 0 ? (
-                <Text>この月に支出はありません。</Text>
-            ) : (
-                <Card mode="outlined">
-                    <Card.Content style={styles.breakdown}>
-                        {summary.categories.map((category) => (
-                            <View key={category.categoryId} style={styles.categoryRow}>
-                                <Text variant="bodyLarge" style={styles.categoryName}>
-                                    {category.name}{category.archived ? "（アーカイブ済み）" : ""}
-                                </Text>
-                                <View style={styles.categoryAmount}>
-                                    <Text variant="titleMedium">{yen(category.amount)}</Text>
-                                    <Text variant="bodySmall">{category.count}件</Text>
-                                </View>
-                            </View>
-                        ))}
-                    </Card.Content>
-                </Card>
-            )}
-        </>
     );
 }
 
@@ -105,9 +70,4 @@ const styles = StyleSheet.create({
     content: { padding: 16, gap: 16 },
     monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     message: { alignItems: "center", gap: 12 },
-    totals: { gap: 4 },
-    breakdown: { gap: 12 },
-    categoryRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-    categoryName: { flex: 1 },
-    categoryAmount: { alignItems: "flex-end" },
 });

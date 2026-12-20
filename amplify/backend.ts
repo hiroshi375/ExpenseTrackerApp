@@ -23,7 +23,8 @@ const backend = defineBackend({
 Aspects.of(backend.stack).add({
   visit(construct) {
     // Amplify's sandbox defaults also change native DynamoDB table retention.
-    if (construct === receiptRegistration.node.defaultChild && construct instanceof CfnResource) {
+    if ((construct === receiptRegistration.node.defaultChild || construct === monthlyBudget.node.defaultChild) &&
+        construct instanceof CfnResource) {
       construct.applyRemovalPolicy(RemovalPolicy.RETAIN);
     }
     if (construct instanceof CfnResource &&
@@ -43,14 +44,22 @@ const receiptRegistration = new Table(backend.createStack("receipt-registration"
   deletionProtection: true,
   removalPolicy: RemovalPolicy.RETAIN,
 });
+const monthlyBudget = new Table(backend.createStack("monthly-budget"), "GroupMonthlyBudget", {
+  partitionKey: { name: "groupId", type: AttributeType.STRING },
+  sortKey: { name: "month", type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  deletionProtection: true,
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+backend.householdGroupApi.addEnvironment("GROUP_MONTHLY_BUDGET_TABLE_NAME", monthlyBudget.tableName);
 backend.householdGroupApi.addEnvironment("RECEIPT_REGISTRATION_TABLE_NAME", receiptRegistration.tableName);
 householdGroupLambda.addToRolePolicy(new PolicyStatement({
   actions: ["dynamodb:GetItem"],
-  resources: [receiptRegistration.tableArn],
+  resources: [receiptRegistration.tableArn, monthlyBudget.tableArn],
 }));
 householdGroupLambda.addToRolePolicy(new PolicyStatement({
   actions: ["dynamodb:PutItem"],
-  resources: [receiptRegistration.tableArn],
+  resources: [receiptRegistration.tableArn, monthlyBudget.tableArn],
   conditions: { StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" } },
 }));
 

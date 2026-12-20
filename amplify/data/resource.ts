@@ -136,6 +136,41 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        GroupBudgetCategoryAmount: a.customType({
+            categoryId: a.id().required(),
+            amount: a.integer().required(),
+        }),
+
+        GroupMonthlyBudget: a.customType({
+            groupId: a.id().required(),
+            month: a.string().required(),
+            monthlyAmount: a.integer(),
+            categories: a.ref("GroupBudgetCategoryAmount").required().array().required(),
+            version: a.integer().required(),
+            updatedAt: a.datetime(),
+            canManage: a.boolean().required(),
+        }),
+
+        getGroupMonthlyBudget: a
+            .query()
+            .arguments({ groupId: a.id().required(), month: a.string().required() })
+            .returns(a.ref("GroupMonthlyBudget").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        saveGroupMonthlyBudget: a
+            .mutation()
+            .arguments({
+                groupId: a.id().required(),
+                month: a.string().required(),
+                expectedVersion: a.integer().required(),
+                monthlyAmount: a.integer(),
+                categories: a.ref("GroupBudgetCategoryAmount").required().array().required(),
+            })
+            .returns(a.ref("GroupMonthlyBudget").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         MonthlyExpenseCategoryTotal: a.customType({
             categoryId: a.id().required(),
             name: a.string().required(),
