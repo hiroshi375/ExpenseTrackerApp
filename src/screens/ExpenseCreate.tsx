@@ -25,6 +25,7 @@ import { canUseReceiptOcr } from "../config/amplifyConfig";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
+import { registerExpenseWithDuplicateCheck, type ExpenseRegistrationAttempt } from "../services/expenseRegistrationService";
 import { useGroupCategories } from "../services/useGroupCategories";
 import CategoryPicker from "./CategoryPicker";
 import ExpenseApprovalPanel from "./ExpenseApprovalPanel";
@@ -84,6 +85,8 @@ function ExpenseForm({ route }: Props) {
     const [loading, setLoading] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const deleteInFlight = useRef(false);
+    const saving = useRef(false);
+    const registration = useRef<ExpenseRegistrationAttempt | null>(null);
     const [paymentMethod, setPaymentMethod] = useState("現金");
     const [transactionDate, setTransactionDate] = useState<string>(
         new Date().toISOString(),
@@ -472,10 +475,10 @@ function ExpenseForm({ route }: Props) {
     };
 
     const onCreate = async () => {
+        if (saving.current || loading || processingImageRef.current || deleteInFlight.current ||
+            (expenseId && !editVersion) || !validateForm()) return;
+        saving.current = true;
         try {
-            if (loading || deleteInFlight.current || (expenseId && !editVersion) || !validateForm()) {
-                return;
-            }
             const amountValue = Number(amount.replace(/,/g, ""));
             if (!Number.isFinite(amountValue)) {
                 setAmountError("金額は数値で入力してください");
@@ -499,6 +502,10 @@ function ExpenseForm({ route }: Props) {
             // 編集時に画像を変更しない場合、サーバー側で現在の参照を保持する。
             const changedReceiptPath =
                 newReceiptImagePath || (imageUri ? await uploadReceiptImage(imageUri, await resolveReceiptTarget(groupId)) : "");
+
+            if (changedReceiptPath && changedReceiptPath !== newReceiptImagePath) {
+                setNewReceiptImagePath(changedReceiptPath);
+            }
 
             // -----------------------------
             // Transaction作成(編集の場合は更新)
@@ -525,25 +532,16 @@ function ExpenseForm({ route }: Props) {
                     throw new Error("支出の更新に失敗しました。");
                 }
             } else if (groupId) {
-                const { data, errors } = await client.mutations.createGroupExpense(
-                    {
-                        groupId,
-                        title,
-                        amount: amountValue,
-                        paymentMethod,
-                        transactionDate: transactionDate,
-                        storeName,
-                        description,
-                        receiptImage: changedReceiptPath || undefined,
-                        categoryId,
-                    },
-                    {
-                        authMode: "userPool",
-                    },
+                const input = {
+                    groupId, title, amount: amountValue, paymentMethod, transactionDate,
+                    storeName, description, receiptImage: changedReceiptPath || undefined, categoryId,
+                };
+                const id = await registerExpenseWithDuplicateCheck(
+                    registration, input, amountValue,
+                    (id) => navigation.push("ExpenseCreate", { expenseId: id }),
+                    (requestId) => client.mutations.createGroupExpense({ ...input, requestId }, { authMode: "userPool" }),
                 );
-                if (errors?.length || !data) {
-                    throw new Error("支出の登録に失敗しました。");
-                }
+                if (!id) return;
             }
 
             Alert.alert("成功", expenseId ? "更新しました" : "登録しました");
@@ -556,9 +554,11 @@ function ExpenseForm({ route }: Props) {
             console.error(e);
             Alert.alert(
                 "エラー",
-                expenseId ? "更新に失敗しました。権限を確認し、支出を開き直してください。" : "登録に失敗しました",
+                expenseId ? "更新に失敗しました。権限を確認し、支出を開き直してください。"
+                    : "登録結果を確認できませんでした。同じ内容で再試行してください。",
             );
         } finally {
+            saving.current = false;
             setLoading(false);
         }
     };

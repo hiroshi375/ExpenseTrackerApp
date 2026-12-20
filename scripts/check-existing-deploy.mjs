@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const stack = "amplify-expensetrackerapp-satouhiroshi-sandbox-5a2597929c";
 const tableType = "Custom::AmplifyDynamoDBTable";
-const incomeTableLocation = "data7552DF31/amplifyDataIncomeNestedStackIncomeNestedStackResource40EEC5C2/IncomeTable";
+const receiptRegistrationLocation = "receiptregistration18E8C1FA/ReceiptRegistration83050EC4";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 function collect(template, parents, resources, readNested) {
@@ -84,10 +84,26 @@ function hasTableSafeguards(properties) {
         properties.deletionProtectionEnabled === true;
 }
 
+function isProtectedReceiptRegistration(resource) {
+    if (resource?.Type !== "AWS::DynamoDB::Table" ||
+        resource.DeletionPolicy !== "Retain" ||
+        resource.UpdateReplacePolicy !== "Retain" ||
+        resource.Condition !== undefined || !resource.Properties) {
+        return false;
+    }
+    // Tags do not define a table's identity, keys, or protection.
+    const { Tags, ...properties } = resource.Properties;
+    return isDeepStrictEqual(properties, {
+        AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+        BillingMode: "PAY_PER_REQUEST",
+        DeletionProtectionEnabled: true,
+        KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    });
+}
+
 function inspect(before, after) {
     const failures = [];
     const additions = [];
-    const transaction = [...before].find(([id]) => id.endsWith("/TransactionTable"))?.[1];
     const tables = [...after].filter(([, resource]) => resource.Type === tableType);
     if (!tables.some(([id]) => id.endsWith("/TransactionTable")) ||
         ![...after.values()].some((resource) => resource.Type === "AWS::Lambda::Function")) {
@@ -97,31 +113,8 @@ function inspect(before, after) {
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
-        if (!current && next?.Type === tableType && id === incomeTableLocation) {
-            const proposed = next.Properties;
-            const source = transaction?.Properties;
-            const nameParts = source?.tableName?.["Fn::Join"]?.[1];
-            const expectedName = nameParts?.length === 3 && nameParts[0] === "Transaction-" &&
-                nameParts[1]?.Ref && nameParts[2] === "-NONE"
-                ? { "Fn::Join": ["", ["Income-", nameParts[1], "-NONE"]] }
-                : null;
-            const [index] = proposed?.globalSecondaryIndexes ?? [];
-            const expectedKey = (hash, range) => [
-                { attributeName: hash, keyType: "HASH" },
-                { attributeName: range, keyType: "RANGE" },
-            ];
-            if (!expectedName || !source.ServiceToken ||
-                !isDeepStrictEqual(proposed?.tableName, expectedName) ||
-                !isDeepStrictEqual(proposed.ServiceToken, source.ServiceToken) ||
-                !hasTableSafeguards(proposed) ||
-                !isDeepStrictEqual(proposed.keySchema, expectedKey("groupId", "incomeId")) ||
-                proposed.globalSecondaryIndexes?.length !== 1 ||
-                index?.indexName !== "incomeByGroupDate" ||
-                !isDeepStrictEqual(index.keySchema, expectedKey("groupId", "dateIncomeKey"))) {
-                failures.push(`${id}: Income addition has an unexpected table name, provider, safeguards, key or index.`);
-            } else {
-                additions.push("Income");
-            }
+        if (!current && id === receiptRegistrationLocation && isProtectedReceiptRegistration(next)) {
+            additions.push("ReceiptRegistration");
             continue;
         }
         if (!current || !next || current.Type !== next.Type) {
@@ -131,6 +124,13 @@ function inspect(before, after) {
 
         const old = current.Properties;
         const proposed = next.Properties;
+        if (next.Type === tableType || next.Type === "AWS::DynamoDB::Table") {
+            for (const key of ["DeletionPolicy", "UpdateReplacePolicy", "Condition"]) {
+                if (!isDeepStrictEqual(current[key], next[key])) {
+                    failures.push(`${id}: ${key} changed.`);
+                }
+            }
+        }
         if (next.Type === tableType) {
             if (!hasTableSafeguards(proposed)) {
                 failures.push(`${id}: destructive updates, GSI replacement or deletion protection settings are unsafe or unknown.`);
@@ -138,11 +138,6 @@ function inspect(before, after) {
             for (const key of ["attributeDefinitions", "globalSecondaryIndexes"]) {
                 if (!isDeepStrictEqual(ordered(old[key] ?? []), ordered(proposed[key] ?? []))) {
                     failures.push(`${id}: ${key} changed; review separately from routine deployment.`);
-                }
-            }
-            for (const key of ["DeletionPolicy", "UpdateReplacePolicy", "Condition"]) {
-                if (!isDeepStrictEqual(current[key], next[key])) {
-                    failures.push(`${id}: ${key} changed.`);
                 }
             }
             for (const key of ["tableName", "keySchema", "ServiceToken", "localSecondaryIndexes"]) {

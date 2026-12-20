@@ -95,15 +95,25 @@ function FullImage({ uri, loadFullImage, onClose }: Props & { onClose: () => voi
                                 {image}
                             </ScrollView>
                         ) : (
-                            <ScrollView style={styles.canvas} nestedScrollEnabled
-                                contentContainerStyle={{ minHeight: viewport.height, justifyContent: "center" }}>
-                                <View style={{ height, width: viewport.width }}>
-                                    <ScrollView horizontal nestedScrollEnabled
-                                        scrollEnabled={width > viewport.width}
-                                        contentContainerStyle={{ minWidth: viewport.width, justifyContent: "center" }}>
-                                        {image}
-                                    </ScrollView>
-                                </View>
+                            <ScrollView horizontal nestedScrollEnabled
+                                style={styles.canvas}
+                                scrollEnabled={width > viewport.width}
+                                contentContainerStyle={{ width: Math.max(viewport.width, width) }}>
+                                <ScrollView nestedScrollEnabled
+                                    style={{
+                                        width: Math.max(viewport.width, width),
+                                        height: viewport.height,
+                                        flexShrink: 0,
+                                    }}
+                                    scrollEnabled={height > viewport.height}
+                                    contentContainerStyle={{
+                                        height: Math.max(viewport.height, height),
+                                        flexShrink: 0,
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                    }}>
+                                    {image}
+                                </ScrollView>
                             </ScrollView>
                         )}
                     </View>

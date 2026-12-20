@@ -138,16 +138,20 @@ export async function recognizeReceipt(
     tables: Tables,
 ) {
     const membership = await requireReceiptWriter(identity, input, issuer, tables);
-    requireOwnedReceiptKey(input.key, membership);
+    const bytes = await readOwnedReceiptBytes(input.key, membership);
+    // A membership may have changed while S3 was being read.
+    await requireReceiptWriter(identity, input, issuer, tables);
+    return recognizeJpeg(bytes);
+}
 
-    const object = await s3.send(new GetObjectCommand({ Bucket: bucket(), Key: input.key }));
+export async function readOwnedReceiptBytes(key: string, membership: { groupId: string; userId: string }) {
+    requireOwnedReceiptKey(key, membership);
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
     validateReceiptMetadata(object);
     if (!object.Body) throw new Error("Receipt unavailable.");
     const bytes = await object.Body.transformToByteArray();
     if (bytes.length !== object.ContentLength || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
         throw new Error("Invalid JPEG.");
     }
-    // A membership may have changed while S3 was being read.
-    await requireReceiptWriter(identity, input, issuer, tables);
-    return recognizeJpeg(bytes);
+    return bytes;
 }

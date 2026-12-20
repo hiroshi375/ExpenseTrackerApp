@@ -1,6 +1,7 @@
 import { defineBackend } from "@aws-amplify/backend";
 
-import { ArnFormat, Aspects, CfnResource, Stack } from "aws-cdk-lib";
+import { ArnFormat, Aspects, CfnResource, RemovalPolicy, Stack } from "aws-cdk-lib";
+import { AttributeType, BillingMode, Table } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
@@ -21,6 +22,10 @@ const backend = defineBackend({
 // Run after Amplify's sandbox aspect, which otherwise enables replacement on GSI changes.
 Aspects.of(backend.stack).add({
   visit(construct) {
+    // Amplify's sandbox defaults also change native DynamoDB table retention.
+    if (construct === receiptRegistration.node.defaultChild && construct instanceof CfnResource) {
+      construct.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    }
     if (construct instanceof CfnResource &&
         construct.cfnResourceType === "Custom::AmplifyDynamoDBTable") {
       construct.addPropertyOverride("allowDestructiveGraphqlSchemaUpdates", false);
@@ -32,6 +37,22 @@ Aspects.of(backend.stack).add({
 
 const { Category, GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
+const receiptRegistration = new Table(backend.createStack("receipt-registration"), "ReceiptRegistration", {
+  partitionKey: { name: "id", type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  deletionProtection: true,
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+backend.householdGroupApi.addEnvironment("RECEIPT_REGISTRATION_TABLE_NAME", receiptRegistration.tableName);
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:GetItem"],
+  resources: [receiptRegistration.tableArn],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:PutItem"],
+  resources: [receiptRegistration.tableArn],
+  conditions: { StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" } },
+}));
 
 backend.householdGroupApi.addEnvironment("CATEGORY_TABLE_NAME", Category.tableName);
 householdGroupLambda.addToRolePolicy(new PolicyStatement({

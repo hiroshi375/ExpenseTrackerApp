@@ -1,11 +1,9 @@
 import { activeCategoryConditions, normalizeCategoryId } from "./groupCategories";
 import { randomUUID } from "node:crypto";
-import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
-import { validateReceiptAttachment } from "./receiptAccess";
-import { dynamo } from "./dynamo";
+import { saveExpenseRegistration } from "./receiptRegistration";
 import { activeMembershipConditions, normalizeExpenseDetails } from "./expenseWrite";
 
 type ExpenseInput = Schema["createGroupExpense"]["args"];
@@ -14,7 +12,7 @@ export async function createGroupExpense(
     identity: unknown,
     input: ExpenseInput,
     issuer: string,
-    tables: { membership: string; group: string; transaction: string; category: string },
+    tables: { membership: string; group: string; transaction: string; category: string; registration: string },
 ) {
     const membership = await requireActiveHouseholdMembership(
         identity,
@@ -22,25 +20,31 @@ export async function createGroupExpense(
         issuer,
         createAuthorizationReader(tables.membership, tables.group),
     );
-    await validateReceiptAttachment(input.receiptImage, membership);
+    const details = normalizeExpenseDetails(input);
+    const categoryId = normalizeCategoryId(input.categoryId);
     const { groupId, userId } = membership;
     const id = randomUUID();
     const now = new Date().toISOString();
     const item = {
         id,
         __typename: "Transaction",
-        ...normalizeExpenseDetails(input),
+        ...details,
         type: "expense",
-        categoryId: normalizeCategoryId(input.categoryId),
+        categoryId,
         groupId,
         userId,
         createdByUserId: userId,
         createdAt: now,
         updatedAt: now,
     };
-    await dynamo.send(new TransactWriteCommand({
-        ClientRequestToken: id,
-        TransactItems: [
+    const [savedId] = await saveExpenseRegistration({
+        table: tables.registration,
+        membership,
+        requestId: input.requestId,
+        payload: { mode: "single", details, categoryId },
+        receiptKey: details.receiptImage,
+        expenseIds: [id],
+        writes: [
             ...activeMembershipConditions(tables, membership),
             ...activeCategoryConditions(tables.category, groupId, [item.categoryId]),
             {
@@ -51,6 +55,6 @@ export async function createGroupExpense(
                 },
             },
         ],
-    }));
-    return id;
+    });
+    return savedId;
 }

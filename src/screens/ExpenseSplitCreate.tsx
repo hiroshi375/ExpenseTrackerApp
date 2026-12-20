@@ -8,6 +8,7 @@ import type { Schema } from "../../amplify/data/resource";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { getCurrentHouseholdGroupId } from "../services/currentHouseholdGroupService";
 
+import { registerExpenseWithDuplicateCheck, type ExpenseRegistrationAttempt } from "../services/expenseRegistrationService";
 import { useGroupCategories } from "../services/useGroupCategories";
 import CategoryPicker from "./CategoryPicker";
 import ReceiptImageViewer from "./ReceiptImageViewer";
@@ -33,6 +34,7 @@ function blankRow(key: number): DraftRow {
 export default function ExpenseSplitCreate({ route, navigation }: Props) {
   const { receiptImagePath, receiptPreviewUri, receiptTotal, storeName, paymentMethod, transactionDate, items } =
     route.params;
+  const [draftDate] = useState(() => transactionDate ?? new Date().toISOString());
 
   const [rows, setRows] = useState<DraftRow[]>(() => items.length ? items.map((item, index) => ({
     key: index, title: item.title, amount: item.amount ? String(item.amount) : "",
@@ -56,6 +58,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   }, [route.params.groupId]);
   const [loading, setLoading] = useState(false);
   const saving = useRef(false);
+  const registration = useRef<ExpenseRegistrationAttempt | null>(null);
 
   const updateRow = (key: number, field: "title" | "amount" | "description" | "categoryId", value: string) => {
     setRows((prev) => prev.map((row) => row.key === key ? { ...row, [field]: value } : row));
@@ -89,30 +92,32 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         return;
       }
 
-      const { data, errors } = await client.mutations.createGroupExpenseSplit(
-        {
-          groupId,
-          items: rows.map((row, index) => ({
-            title: row.title,
-            amount: amounts[index],
-            selectedCategoryId: row.categoryId,
-            description: row.description,
-          })),
-          paymentMethod: selectedPaymentMethod,
-          transactionDate: transactionDate ?? new Date().toISOString(),
-          storeName,
-          receiptImage: receiptImagePath,
-        },
-        { authMode: "userPool" },
+      const input = {
+        groupId,
+        items: rows.map((row, index) => ({
+          title: row.title,
+          amount: amounts[index],
+          selectedCategoryId: row.categoryId,
+          description: row.description,
+        })),
+        paymentMethod: selectedPaymentMethod,
+        transactionDate: draftDate,
+        storeName,
+        receiptImage: receiptImagePath,
+      };
+      const total = receiptTotal ?? lineTotal;
+      const data = await registerExpenseWithDuplicateCheck(
+        registration, input, total,
+        (id) => navigation.push("ExpenseCreate", { expenseId: id }),
+        (requestId) => client.mutations.createGroupExpenseSplit({ ...input, requestId }, { authMode: "userPool" }),
       );
-      if (errors?.length || data?.length !== rows.length) {
-        throw new Error(errors?.[0]?.message ?? "一括登録の結果を確認できませんでした。");
-      }
+      if (!data) return;
+      if (data.length !== rows.length) throw new Error("一括登録の結果を確認できませんでした。");
       Alert.alert("成功", `${data.length}件登録しました`);
       navigation.navigate("ExpenseList");
     } catch (e) {
       console.error(e);
-      Alert.alert("エラー", e instanceof Error ? e.message : "一括登録に失敗しました");
+      Alert.alert("エラー", "一括登録の結果を確認できませんでした。同じ内容で再試行してください。");
     } finally {
       saving.current = false;
       setLoading(false);

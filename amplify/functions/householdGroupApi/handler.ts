@@ -11,6 +11,7 @@ import { createHouseholdGroup } from "./createHouseholdGroup";
 import { createGroupExpense } from "./createGroupExpense";
 import { updateGroupExpense } from "./updateGroupExpense";
 import { createGroupExpenseSplit } from "./createGroupExpenseSplit";
+import { findRegisteredReceipt } from "./receiptRegistration";
 
 import { listGroupExpenses } from "./listGroupExpenses";
 import { renameHouseholdGroup } from "./renameHouseholdGroup";
@@ -21,6 +22,7 @@ import { decideGroupExpenseApproval } from "./decideGroupExpenseApproval";
 import { getReceiptUrl, prepareReceiptUpload, recognizeReceipt } from "./receiptAccess";
 
 type RecognizeEvent = Parameters<Schema["recognizeReceipt"]["functionHandler"]>[0];
+type RegisteredReceiptEvent = Parameters<Schema["findRegisteredReceipt"]["functionHandler"]>[0];
 type ReceiptUrlEvent = Parameters<Schema["getReceiptUrl"]["functionHandler"]>[0];
 type ReceiptUploadEvent = Parameters<Schema["prepareReceiptUpload"]["functionHandler"]>[0];
 type GetExpenseEvent = Parameters<Schema["getGroupExpense"]["functionHandler"]>[0];
@@ -42,6 +44,7 @@ type ResolverEvent =
     | CategoryEvent
     | ListCategoriesEvent
     | (Pick<RecognizeEvent, "identity" | "arguments"> & { fieldName: "recognizeReceipt" })
+    | (Pick<RegisteredReceiptEvent, "identity" | "arguments"> & { fieldName: "findRegisteredReceipt" })
     | (Pick<ReceiptUrlEvent, "identity" | "arguments"> & { fieldName: "getReceiptUrl" })
     | (Pick<ReceiptUploadEvent, "identity" | "arguments"> & { fieldName: "prepareReceiptUpload" })
     | (Pick<GetExpenseEvent, "identity" | "arguments"> & { fieldName: "getGroupExpense" })
@@ -124,6 +127,7 @@ export const handler = async (event: ResolverEvent) => {
     if (
         event.fieldName === "recognizeReceipt" ||
         event.fieldName === "getReceiptUrl" ||
+        event.fieldName === "findRegisteredReceipt" ||
         event.fieldName === "prepareReceiptUpload" ||
         event.fieldName === "getGroupExpense" ||
         event.fieldName === "listGroupExpenseApprovals" ||
@@ -184,16 +188,24 @@ export const handler = async (event: ResolverEvent) => {
             }
             return submitGroupExpenseApproval(event.identity, event.arguments, COGNITO_ISSUER, approvalTables);
         }
+        if (event.fieldName === "findRegisteredReceipt") {
+            const registration = process.env.RECEIPT_REGISTRATION_TABLE_NAME;
+            if (!registration) throw new Error("Receipt registration storage is not configured.");
+            return findRegisteredReceipt(event.identity, event.arguments, COGNITO_ISSUER, { ...tables, registration });
+        }
         const category = process.env.CATEGORY_TABLE_NAME;
         if (!category) throw new Error("Category storage is not configured.");
         const expenseWriteTables = { ...tables, category };
-        if (event.fieldName === "createGroupExpense") {
-            return createGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
-        }
         if (event.fieldName === "updateGroupExpense") {
             return updateGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
         }
-        return createGroupExpenseSplit(event.identity, event.arguments, COGNITO_ISSUER, expenseWriteTables);
+        const registration = process.env.RECEIPT_REGISTRATION_TABLE_NAME;
+        if (!registration) throw new Error("Receipt registration storage is not configured.");
+        const creationTables = { ...expenseWriteTables, registration };
+        if (event.fieldName === "createGroupExpense") {
+            return createGroupExpense(event.identity, event.arguments, COGNITO_ISSUER, creationTables);
+        }
+        return createGroupExpenseSplit(event.identity, event.arguments, COGNITO_ISSUER, creationTables);
     }
 
     if (event.fieldName !== "checkHouseholdGroupAccess") {

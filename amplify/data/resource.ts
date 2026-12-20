@@ -284,10 +284,23 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        RegisteredReceiptMatch: a.customType({
+            matched: a.boolean().required(),
+            expenseId: a.id(),
+        }),
+
+        findRegisteredReceipt: a
+            .query()
+            .arguments({ groupId: a.id().required(), receiptImage: a.string().required() })
+            .returns(a.ref("RegisteredReceiptMatch").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         createGroupExpense: a
             .mutation()
             .arguments({
                 groupId: a.id().required(),
+                requestId: a.id(),
                 categoryId: a.id(),
                 title: a.string().required(),
                 amount: a.float().required(),
@@ -338,6 +351,7 @@ const schema = a
             .mutation()
             .arguments({
                 groupId: a.id().required(),
+                requestId: a.id(),
                 items: a.ref("SplitExpenseLine").required().array().required(),
                 paymentMethod: a.string().required(),
                 transactionDate: a.datetime().required(),

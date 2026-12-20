@@ -15,12 +15,21 @@ export async function listSelectedGroupExpenses() {
         return { group: null, items: [] };
     }
 
+    const items = await listGroupExpenseItems(group.groupId);
+    if ((await getCurrentUser()).userId !== userId) {
+        throw new Error("利用者が切り替わりました。");
+    }
+    return { group, items };
+}
+
+export async function listGroupExpenseItems(groupId: string) {
+    const { userId } = await getCurrentUser();
     const items = new Map<string, Schema["GroupExpenseListItem"]["type"]>();
     let nextId: string | null | undefined;
 
     do {
         const { data, errors } = await client.queries.listGroupExpenses({
-            groupId: group.groupId,
+            groupId,
             nextId,
         });
         if (!data || errors?.length) {
@@ -36,9 +45,6 @@ export async function listSelectedGroupExpenses() {
         throw new Error("利用者が切り替わりました。");
     }
 
-    return {
-        group,
-        items: Array.from(items.values()).sort((a, b) =>
-            Date.parse(b.transactionDate) - Date.parse(a.transactionDate)),
-    };
+    return Array.from(items.values()).sort((a, b) =>
+        Date.parse(b.transactionDate) - Date.parse(a.transactionDate));
 }
