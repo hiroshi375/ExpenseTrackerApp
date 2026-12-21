@@ -179,17 +179,37 @@ const schema = a
             count: a.integer().required(),
         }),
 
+        MonthlyExpenseUserTotal: a.customType({
+            name: a.string().required(),
+            amount: a.float().required(),
+        }),
+
         MonthlyGroupExpenseSummary: a.customType({
             month: a.string().required(),
             totalAmount: a.float().required(),
             expenseCount: a.integer().required(),
             categories: a.ref("MonthlyExpenseCategoryTotal").required().array().required(),
+            users: a.ref("MonthlyExpenseUserTotal").required().array().required(),
         }),
 
         getMonthlyGroupExpenseSummary: a
             .query()
-            .arguments({ groupId: a.id().required(), month: a.string().required() })
+            .arguments({ groupId: a.id().required(), month: a.string().required(), includeUsers: a.boolean() })
             .returns(a.ref("MonthlyGroupExpenseSummary").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
+        GroupMonthlyCashFlow: a.customType({
+            month: a.string().required(),
+            income: a.float().required(),
+            expense: a.float().required(),
+            balance: a.float().required(),
+        }),
+
+        getGroupMonthlyCashFlow: a
+            .query()
+            .arguments({ groupId: a.id().required(), startMonth: a.string().required(), endMonth: a.string().required() })
+            .returns(a.ref("GroupMonthlyCashFlow").required().array().required())
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 

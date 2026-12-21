@@ -3,15 +3,13 @@ import { Card, Text, useTheme } from "react-native-paper";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { summarizeHomeFinances } from "../services/homeFinances";
 
+import { categoryChartColor } from "./financeChartColors";
+
 type Category = ReturnType<typeof summarizeHomeFinances>["incomeCategories"][number];
 type Kind = "income" | "expense";
 
-const colorsByKind = {
-    income: ["#5854A7", "#9276CA", "#39868C", "#CB7CA5", "#566BA1", "#8B9074"],
-    expense: ["#BC5D48", "#BA8B3C", "#6E7EA2", "#538B74", "#A3679A", "#87786B"],
-};
 const currency = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 20 });
-const percentage = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 });
+const percentage = new Intl.NumberFormat("ja-JP", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const center = 44;
 const radius = 42;
 
@@ -19,15 +17,17 @@ function point(angle: number) {
     return `${center + radius * Math.sin(angle)} ${center - radius * Math.cos(angle)}`;
 }
 
-export default function CategoryBreakdownCard({ kind, items }: {
+export default function CategoryBreakdownCard({ kind, items, title }: {
     kind: Kind;
     items: readonly Category[];
+    title?: string;
 }) {
     const { colors } = useTheme();
-    const title = kind === "income" ? "収入のカテゴリ別内訳" : "支出のカテゴリ別内訳";
-    const palette = colorsByKind[kind];
-    const rows = [...items].sort((a, b) => b.amount - a.amount || a.id.localeCompare(b.id))
-        .map((item, index) => ({ ...item, color: palette[index % palette.length] }));
+    const defaultTitle = kind === "income" ? "収入のカテゴリ別内訳" : "支出のカテゴリ別内訳";
+    const unclassified = (id: string) => id === "default" || id === "UNCATEGORIZED";
+    const rows = [...items].sort((a, b) =>
+        Number(unclassified(a.id)) - Number(unclassified(b.id)) || b.amount - a.amount || a.id.localeCompare(b.id))
+        .map((item, index) => ({ ...item, color: categoryChartColor(kind, index) }));
     const total = rows.reduce((sum, row) => sum + row.amount, 0);
     const showPie = total > 0 && rows.every(({ amount }) => amount >= 0);
     let start = 0;
@@ -35,7 +35,16 @@ export default function CategoryBreakdownCard({ kind, items }: {
     return (
         <Card mode="outlined" style={styles.card}>
             <Card.Content style={styles.content}>
-                <Text variant="titleMedium">{title}</Text>
+                <View style={styles.header}>
+                    <Text variant="titleMedium" style={styles.headerTitle} numberOfLines={1}
+                        adjustsFontSizeToFit minimumFontScale={0.8}>
+                        {title ?? defaultTitle}
+                    </Text>
+                    <Text variant="titleSmall" style={styles.values} numberOfLines={1}
+                        adjustsFontSizeToFit minimumFontScale={0.8}>
+                        合計 {currency.format(total)}円
+                    </Text>
+                </View>
                 {rows.length === 0 ? <Text>この月の明細はありません。</Text> : (
                     <>
                         <View style={styles.layout}>
@@ -63,7 +72,7 @@ export default function CategoryBreakdownCard({ kind, items }: {
                                             <Text variant="bodyMedium" style={styles.name}>{row.name}</Text>
                                             <Text variant="labelLarge" style={styles.values} numberOfLines={1}
                                                 adjustsFontSizeToFit minimumFontScale={0.8}>
-                                                {ratio}・{amount}
+                                                {`${ratio}  ${amount}`}
                                             </Text>
                                         </View>
                                     );
@@ -83,6 +92,8 @@ export default function CategoryBreakdownCard({ kind, items }: {
 const styles = StyleSheet.create({
     card: { borderRadius: 20 },
     content: { gap: 10 },
+    header: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+    headerTitle: { flex: 1, minWidth: 0 },
     layout: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
     legend: { flex: 1, gap: 6 },
     row: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },

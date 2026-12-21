@@ -1,3 +1,4 @@
+import { getGroupMonthlyCashFlow, type MonthlyCashFlowEvent } from "./getGroupMonthlyCashFlow";
 import { handleIncome, type IncomeEvent } from "./income";
 import { handleMonthlyBudget, type BudgetEvent } from "./monthlyBudget";
 import { getMonthlyGroupExpenseSummary, type MonthlySummaryEvent } from "./getMonthlyGroupExpenseSummary";
@@ -43,6 +44,7 @@ type ResolverEvent =
     | IncomeEvent
     | BudgetEvent
     | MonthlySummaryEvent
+    | MonthlyCashFlowEvent
     | CategoryEvent
     | ListCategoriesEvent
     | (Pick<RecognizeEvent, "identity" | "arguments"> & { fieldName: "recognizeReceipt" })
@@ -84,6 +86,20 @@ export const handler = async (event: ResolverEvent) => {
         if (!budget || !category) throw new Error("Monthly budget storage is not configured.");
         return handleMonthlyBudget(event, COGNITO_ISSUER, {
             budget, category, membership: GROUP_MEMBER_TABLE_NAME, group: HOUSEHOLD_GROUP_TABLE_NAME,
+        });
+    }
+
+    if (event.fieldName === "getGroupMonthlyCashFlow") {
+        const income = process.env.INCOME_TABLE_NAME;
+        const transaction = process.env.TRANSACTION_TABLE_NAME;
+        if (!income || !transaction) {
+            throw new Error("Cash flow storage is not configured.");
+        }
+        return getGroupMonthlyCashFlow(event, COGNITO_ISSUER, {
+            membership: GROUP_MEMBER_TABLE_NAME,
+            group: HOUSEHOLD_GROUP_TABLE_NAME,
+            income,
+            transaction,
         });
     }
 

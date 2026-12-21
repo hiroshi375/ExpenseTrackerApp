@@ -6,6 +6,8 @@ import type { GroupCategoryItem } from "../services/categoryLabels";
 import { BudgetVersionConflict, loadGroupMonthlyBudget, saveGroupMonthlyBudget, type MonthlyBudget } from "../services/groupMonthlyBudgetService";
 import type { MonthlyExpenseSummary } from "../services/monthlyExpenseSummaryService";
 
+import { financeChartColors } from "./financeChartColors";
+
 const numberFormat = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 20 });
 const yen = (value: number) => numberFormat.format(value) + "円";
 const uncategorized = "default";
@@ -31,6 +33,7 @@ function parseAmount(value: string) {
 
 export default function MonthlyBudgetPanel({ groupId, summary }: { groupId: string; summary: MonthlyExpenseSummary }) {
     const { month } = summary;
+    const { colors } = useTheme();
     const [budget, setBudget] = useState<MonthlyBudget | null>();
     const [categories, setCategories] = useState<GroupCategoryItem[] | null>();
     const [draft, setDraft] = useState<Draft>();
@@ -119,10 +122,12 @@ export default function MonthlyBudgetPanel({ groupId, summary }: { groupId: stri
 
     const labels = new Map(summary.categories.map((category) => [category.categoryId, category]));
     for (const item of categories ?? []) labels.set(item.id, { ...item, categoryId: item.id, amount: 0, count: 0 });
+    labels.delete(uncategorized);
     labels.set(uncategorized, { categoryId: uncategorized, name: "未分類", archived: false, amount: 0, count: 0 });
     const actual = new Map(summary.categories.map((row) => [row.categoryId, row]));
     const allocations = new Map(budget?.categories.map(({ categoryId, amount }) => [categoryId, amount]));
-    const comparisonIds = new Set([...actual.keys(), ...allocations.keys()]);
+    const comparisonIds = [...new Set([...actual.keys(), ...allocations.keys()])]
+        .sort((a, b) => Number(a === uncategorized) - Number(b === uncategorized));
     const planned = Array.from(allocations.values()).reduce((sum, amount) => sum + amount, 0);
     const label = (id: string) => {
         const item = labels.get(id);
@@ -138,7 +143,11 @@ export default function MonthlyBudgetPanel({ groupId, summary }: { groupId: stri
                         budgetLoading={budget === undefined} budgetError={budget === null} />
                     <Text variant="bodySmall">支出 {summary.expenseCount}件</Text>
                     {budget?.monthlyAmount != null && (
-                        <Text>カテゴリへの未配分 {yen(budget.monthlyAmount - planned)}</Text>
+                        <>
+                            <Text>カテゴリ別予算の合計 {yen(planned)}</Text>
+                            <Text>カテゴリに未配分の予算 {yen(budget.monthlyAmount - planned)}</Text>
+                            <Text variant="bodySmall">月間予算のうち、カテゴリに振り分けていない金額です。</Text>
+                        </>
                     )}
                     {budget === undefined && <ActivityIndicator accessibilityLabel="予算を読み込み中" />}
                     {(budget === null || categories === null) && !draft && (
@@ -205,13 +214,13 @@ export default function MonthlyBudgetPanel({ groupId, summary }: { groupId: stri
             )}
 
             <Text variant="titleMedium">カテゴリ別予算と実績</Text>
-            {comparisonIds.size === 0 && <Text>この月のカテゴリ別予算・支出はありません。</Text>}
-            {comparisonIds.size > 0 && (
+            {comparisonIds.length === 0 && <Text>この月のカテゴリ別予算・支出はありません。</Text>}
+            {comparisonIds.length > 0 && (
                 <Card mode="outlined">
                     <Card.Content style={styles.content}>
-                        {Array.from(comparisonIds, (id) => (
-                            <View key={id} style={styles.content}>
-                                <Text variant="titleSmall">{label(id)}</Text>
+                        {comparisonIds.map((id) => (
+                            <View key={id} style={[styles.categorySection, { borderColor: colors.outlineVariant }]}>
+                                <Text variant="titleSmall">■ {label(id)}</Text>
                                 <Text variant="bodySmall">支出 {actual.get(id)?.count ?? 0}件</Text>
                                 <BudgetAmounts amount={allocations.get(id)} actual={actual.get(id)?.amount ?? 0}
                                     budgetLoading={budget === undefined} budgetError={budget === null} />
@@ -229,19 +238,40 @@ function BudgetAmounts({ amount, actual, budgetLoading, budgetError }: {
 }) {
     const { colors } = useTheme();
     const balance = amount == null ? undefined : amount - actual;
+    const budget = budgetLoading || budgetError ? null : amount;
+    const min = Math.min(0, actual);
+    const max = Math.max(0, actual, budget ?? 0);
+    const span = max - min || 1;
+    const budgetLabel = budgetError ? "予算を取得できませんでした。" : budgetLoading ? "予算を読み込み中"
+        : budget == null ? "予算未設定" : "予算 " + yen(budget);
+    const axis = `${-min / span * 100}%` as const;
     return (
-        <View style={styles.amounts}>
-            <Text>{budgetError ? "予算を取得できませんでした。" : budgetLoading ? "予算を読み込み中"
-                : amount == null ? "予算未設定" : "予算 " + yen(amount)}</Text>
+        <View style={styles.comparison}>
+            <Text>{budgetLabel}</Text>
+            {budget != null && (
+                <View style={[styles.track, { backgroundColor: colors.surfaceVariant }]}>
+                    <View style={[styles.bar, { left: axis, width: `${budget / span * 100}%`,
+                        backgroundColor: colors.outline }]} />
+                </View>
+            )}
             <Text>実績 {yen(actual)}</Text>
-            {balance !== undefined && (balance < 0
-                ? <Text style={{ color: colors.error }}>超過 {yen(-balance)}</Text>
-                : <Text>残額 {yen(balance)}</Text>)}
+            <View style={[styles.track, { backgroundColor: colors.surfaceVariant }]}>
+                <View style={[styles.bar, { left: actual < 0 ? 0 : axis, width: `${Math.abs(actual) / span * 100}%`,
+                    backgroundColor: balance !== undefined && balance < 0 ? colors.error : financeChartColors.expense }]} />
+            </View>
+            {balance !== undefined && (
+                <Text style={{ color: balance < 0 ? colors.error : colors.onSurface }}>
+                    {`${balance < 0 ? "超過" : "残額"} ${yen(Math.abs(balance))}`}
+                </Text>
+            )}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     content: { gap: 10 },
-    amounts: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    comparison: { gap: 4 },
+    categorySection: { gap: 6, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+    track: { height: 8, borderRadius: 4, overflow: "hidden" },
+    bar: { position: "absolute", top: 0, bottom: 0 },
 });

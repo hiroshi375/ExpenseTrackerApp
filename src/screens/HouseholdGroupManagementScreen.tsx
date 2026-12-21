@@ -109,6 +109,13 @@ export default function HouseholdGroupManagementScreen({ navigation, route }: Pr
                 return;
             }
 
+            if (route.params?.returnTo === "MonthlyExpenseDashboard") {
+                const current = selection.groups.find(({ groupId }) => groupId === selection.currentGroupId);
+                if (current) {
+                    navigation.popTo("MonthlyExpenseDashboard", { groupId: current.groupId, groupName: current.name });
+                }
+                return;
+            }
             navigation.popTo(route.params?.returnTo ?? "ExpenseList");
         } catch (error) {
             console.error("[HouseholdGroupManagement] select error:", error);

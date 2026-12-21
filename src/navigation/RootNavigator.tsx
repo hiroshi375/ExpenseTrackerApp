@@ -47,7 +47,7 @@ export type RootStackParamList = {
               capturedImageHeight?: number;
           }
         | undefined;
-    HouseholdGroupManagement: { returnTo?: "Home" | "Management" } | undefined;
+    HouseholdGroupManagement: { returnTo?: "Home" | "Management" | "MonthlyExpenseDashboard" } | undefined;
     MonthlyExpenseDashboard: { groupId: string; groupName: string };
     GroupCategoryManagement: { groupId: string; groupName: string };
     HouseholdGroupCreate: undefined;
