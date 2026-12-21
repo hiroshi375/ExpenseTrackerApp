@@ -342,7 +342,7 @@ function ExpenseForm({ route }: Props) {
             await processReceiptAsset(attempt);
         } catch (error) {
             console.error(error);
-            if (receiptReadMode === "single" && canUseReceiptOcr) {
+            if (canUseReceiptOcr) {
                 failedReceipt.current = attempt;
                 setReceiptFailure(attempt.upload ? "レシートを読み取れませんでした。"
                     : attempt.imageUri ? "レシート画像を送信できませんでした。"
@@ -351,6 +351,54 @@ function ExpenseForm({ route }: Props) {
                 Alert.alert("レシート処理に失敗しました",
                     error instanceof Error ? error.message : "もう一度お試しください。");
             }
+        } finally {
+            processingImageRef.current = false;
+            setLoading(false);
+        }
+    };
+
+    const continueWithManualReceipt = async () => {
+        const attempt = failedReceipt.current;
+        if (receiptReadMode !== "split" || expenseId) {
+            failedReceipt.current = null;
+            setReceiptFailure(null);
+            return;
+        }
+        if (!attempt || processingImageRef.current) return;
+        processingImageRef.current = true;
+        setLoading(true);
+        try {
+            const target = await resolveReceiptTarget();
+            if (!("groupId" in target)) return;
+            const previous = attempt.upload?.target;
+            if (previous && (!("groupId" in previous) || previous.groupId !== target.groupId)) {
+                setReceiptFailure("読み取りを始めた家計簿グループで手入力してください。");
+                return;
+            }
+            const openEditor = () => {
+                failedReceipt.current = null;
+                setReceiptFailure(null);
+                navigation.navigate("ExpenseSplitCreate", {
+                    groupId: target.groupId,
+                    receiptImagePath: attempt.upload?.key ?? "",
+                    receiptPreviewUri: attempt.imageUri ?? attempt.asset.uri,
+                    storeName,
+                    paymentMethod,
+                    transactionDate,
+                    items: [],
+                });
+            };
+            if (attempt.upload) {
+                openEditor();
+            } else {
+                Alert.alert("レシート画像は未保存です",
+                    "この画像を見ながら明細を入力できます。続けると支出には画像が付きません。", [
+                        { text: "戻る", style: "cancel" },
+                        { text: "画像を添付せず手入力", onPress: openEditor },
+                    ]);
+            }
+        } catch {
+            setReceiptFailure("使用する家計簿グループを確認できませんでした。再試行してください。");
         } finally {
             processingImageRef.current = false;
             setLoading(false);
@@ -729,10 +777,9 @@ function ExpenseForm({ route }: Props) {
                                 if (failedReceipt.current) void runReceiptAttempt(failedReceipt.current);
                             }}>同じ画像で再試行</Button>
                             <Button disabled={loading} onPress={takePhoto}>撮り直す</Button>
-                            <Button disabled={loading} onPress={() => {
-                                failedReceipt.current = null;
-                                setReceiptFailure(null);
-                            }}>手入力に切り替える</Button>
+                            <Button disabled={loading} onPress={() => void continueWithManualReceipt()}>
+                                手入力に切り替える
+                            </Button>
                         </View>
                     )}
                     {receiptReview && (

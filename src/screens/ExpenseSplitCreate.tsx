@@ -1,4 +1,5 @@
 import "../config/amplifyInit";
+import { CommonActions } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { generateClient } from "aws-amplify/data";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +17,9 @@ import ReceiptImageViewer from "./ReceiptImageViewer";
 type Props = NativeStackScreenProps<RootStackParamList, "ExpenseSplitCreate">;
 
 const client = generateClient<Schema>();
-const MAX_ROWS = 98;
+const MAX_WRITE_OPERATIONS = 100;
+// One operation for each of the group, membership, and requestId checks.
+const FIXED_WRITE_OPERATIONS = 3;
 const yen = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 6 });
 type DraftRow = {
   key: number;
@@ -26,6 +29,16 @@ type DraftRow = {
   categoryId: string;
   categoryHint?: string;
 };
+
+function confirmDifference(difference: number) {
+  return new Promise<boolean>((resolve) => {
+    Alert.alert("レシート合計と差額があります",
+      `明細合計はレシート合計より${yen.format(Math.abs(difference))}円${difference > 0 ? "不足" : "超過"}しています。このまま登録しますか？`, [
+        { text: "明細を修正", style: "cancel", onPress: () => resolve(false) },
+        { text: "このまま登録", onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
 
 function blankRow(key: number): DraftRow {
   return { key, title: "", amount: "", description: "", categoryId: "default" };
@@ -45,6 +58,10 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
   const hasUnfilledAmount = !rows.length || amounts.some((value) => !Number.isFinite(value) || value === 0);
   const lineTotal = amounts.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
   const difference = receiptTotal === undefined ? undefined : receiptTotal - lineTotal;
+  const categoryCount = new Set(rows.map((row) => row.categoryId.trim())
+    .filter((id) => id && id !== "default")).size;
+  const maxRowsAndCategories = MAX_WRITE_OPERATIONS - FIXED_WRITE_OPERATIONS - Number(Boolean(receiptImagePath?.trim()));
+  const exceedsLimit = rows.length + categoryCount > maxRowsAndCategories;
   const [groupId, setGroupId] = useState(route.params.groupId ?? null);
   const categories = useGroupCategories(groupId);
   useEffect(() => {
@@ -66,7 +83,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
 
   const addRow = () => {
     const row = blankRow(nextRowKey.current++);
-    setRows((prev) => prev.length < MAX_ROWS ? [...prev, row] : prev);
+    setRows((prev) => prev.length + categoryCount < maxRowsAndCategories ? [...prev, row] : prev);
   };
 
   const removeRow = (key: number) => setRows((prev) => prev.filter((row) => row.key !== key));
@@ -85,12 +102,18 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         return;
       }
 
-      setLoading(true);
+      if (exceedsLimit) {
+        Alert.alert("一括登録の上限", `明細数と使用するカテゴリの種類数の合計を${maxRowsAndCategories}以下にしてください。`);
+        return;
+      }
 
       if (!groupId) {
         Alert.alert("家計簿グループ", "家計簿グループ管理で使用するグループを選択してください。");
         return;
       }
+
+      setLoading(true);
+      if (difference !== undefined && yen.format(Math.abs(difference)) !== "0" && !await confirmDifference(difference)) return;
 
       const input = {
         groupId,
@@ -103,7 +126,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         paymentMethod: selectedPaymentMethod,
         transactionDate: draftDate,
         storeName,
-        receiptImage: receiptImagePath,
+        receiptImage: receiptImagePath || undefined,
       };
       const total = receiptTotal ?? lineTotal;
       const data = await registerExpenseWithDuplicateCheck(
@@ -113,8 +136,17 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
       );
       if (!data) return;
       if (data.length !== rows.length) throw new Error("一括登録の結果を確認できませんでした。");
+      navigation.dispatch((state) => {
+        const routes = state.routes.slice(0, state.index + 1);
+        const names = routes.map(({ name }) => name);
+        const listIndex = names.lastIndexOf("ExpenseList");
+        const draftIndex = names.lastIndexOf("ExpenseCreate");
+        const next = listIndex >= 0
+          ? routes.slice(0, listIndex + 1)
+          : [...routes.slice(0, draftIndex >= 0 ? draftIndex : state.index), { name: "ExpenseList" }];
+        return { ...CommonActions.reset({ ...state, routes: next, index: next.length - 1 }), target: state.key };
+      });
       Alert.alert("成功", `${data.length}件登録しました`);
-      navigation.navigate("ExpenseList");
     } catch (e) {
       console.error(e);
       Alert.alert("エラー", "一括登録の結果を確認できませんでした。同じ内容で再試行してください。");
@@ -139,7 +171,7 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
           <Text>明細合計{hasUnfilledAmount ? "（入力途中）" : ""}: {yen.format(lineTotal)}円</Text>
           {difference !== undefined && (
             <Text accessibilityLiveRegion="polite">
-              {yen.format(difference) === "0" ? "差額：0円"
+              {yen.format(Math.abs(difference)) === "0" ? "差額：0円"
                 : `差額：${yen.format(Math.abs(difference))}円（明細が${difference > 0 ? "不足" : "超過"}）`}
             </Text>
           )}
@@ -196,7 +228,12 @@ export default function ExpenseSplitCreate({ route, navigation }: Props) {
         </Card>
       ))}
 
-      <Button mode="outlined" onPress={addRow} disabled={loading || rows.length >= MAX_ROWS}>明細を追加</Button>
+      <Text variant="bodySmall" accessibilityLiveRegion="polite">
+        明細 {rows.length}件 ＋ カテゴリ {categoryCount}種類 ／ 上限 {maxRowsAndCategories}（未分類を除く）
+      </Text>
+      {exceedsLimit && <Text>上限を超えています。明細を減らすか、使用するカテゴリの種類を減らしてください。</Text>}
+      <Button mode="outlined" onPress={addRow}
+        disabled={loading || rows.length + categoryCount >= maxRowsAndCategories}>明細を追加</Button>
 
       <Button
         mode="contained"
