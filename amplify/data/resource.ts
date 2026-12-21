@@ -136,6 +136,41 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        GroupTransactionCsvPage: a.customType({
+            csv: a.string().required(),
+            nextCursor: a.string(),
+            rowCount: a.integer().required(),
+        }),
+        GroupTransactionCsvRow: a.customType({
+            row: a.integer().required(),
+            status: a.string().required(),
+            message: a.string(),
+            date: a.date(),
+            title: a.string(),
+            kind: a.string(),
+            amount: a.float(),
+        }),
+        GroupTransactionCsvResult: a.customType({
+            fingerprint: a.string().required(),
+            rows: a.ref("GroupTransactionCsvRow").required().array().required(),
+        }),
+        exportGroupTransactionCsv: a.query()
+            .arguments({ groupId: a.id().required(), kind: a.string().required(), month: a.string().required(), cursor: a.string() })
+            .returns(a.ref("GroupTransactionCsvPage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+        previewGroupTransactionCsv: a.query()
+            .arguments({ groupId: a.id().required(), csv: a.string().required() })
+            .returns(a.ref("GroupTransactionCsvResult").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+        importGroupTransactionCsv: a.mutation()
+            .arguments({ groupId: a.id().required(), csv: a.string().required(),
+                expectedFingerprint: a.string().required(), rows: a.integer().required().array().required() })
+            .returns(a.ref("GroupTransactionCsvResult").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         GroupPendingApprovalPage: a.customType({
             items: a.ref("GroupExpenseListItem").required().array().required(),
             nextId: a.id(),

@@ -30,6 +30,12 @@ export default function ManagementScreen({ navigation }: NativeStackScreenProps<
                     onPress={() => group && navigation.navigate("GroupCategoryManagement", { groupId: group.groupId, groupName: group.name })}>
                     カテゴリ管理
                 </Button>
+                {group && (group.role === "OWNER" || group.role === "ADMIN") && (
+                    <Button mode="outlined" icon="file-delimited-outline"
+                        onPress={() => navigation.navigate("TransactionCsv", { groupId: group.groupId })}>
+                        CSV入出力
+                    </Button>
+                )}
             </ScrollView>
             <PrimaryNavigation navigation={navigation} current="Management" />
         </View>
