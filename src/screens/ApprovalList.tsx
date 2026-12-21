@@ -3,48 +3,32 @@ import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useCallback, useRef, useState } from "react";
 import {
-  Alert,
   FlatList,
   RefreshControl,
   StyleSheet,
   View,
 } from "react-native";
-import { Button, Card, Text } from "react-native-paper";
-import { canReviewGroupExpenses } from "../../amplify/data/expenseReviewRoles";
-import type { Schema } from "../../amplify/data/resource";
+import { ActivityIndicator, Button, Card, Text } from "react-native-paper";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 
-import { listSelectedGroupExpenses } from "../services/groupExpenseListService";
+import { loadSelectedGroupPendingApprovals, type PendingApprovalList } from "../services/groupPendingApprovalService";
 
 import { formatExpenseApprovalState } from "./expenseApprovalLabels";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ApprovalList">;
 
 export default function ApprovalList({ navigation }: Props) {
-  const [items, setItems] = useState<Schema["GroupExpenseListItem"]["type"][]>([]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [result, setResult] = useState<PendingApprovalList | null>();
   const requestId = useRef(0);
 
   const fetchPendingExpenses = useCallback(async () => {
     const request = ++requestId.current;
-    setItems([]);
-    setRefreshing(true);
+    setResult(undefined);
     try {
-      const { group, items: expenses } = await listSelectedGroupExpenses();
-      if (request === requestId.current && group && canReviewGroupExpenses(group.role)) {
-        setItems(expenses.filter(
-          (item) => item.approvalState === "PENDING" || item.approvalState === "LEGACY_PENDING",
-        ));
-      }
-    } catch (error) {
-      console.error(error);
-      if (request === requestId.current) {
-        Alert.alert("エラー", "承認対象の取得に失敗しました");
-      }
-    } finally {
-      if (request === requestId.current) {
-        setRefreshing(false);
-      }
+      const page = await loadSelectedGroupPendingApprovals();
+      if (request === requestId.current) setResult(page);
+    } catch {
+      if (request === requestId.current) setResult(null);
     }
   }, []);
 
@@ -70,7 +54,7 @@ export default function ApprovalList({ navigation }: Props) {
       void fetchPendingExpenses();
       return () => {
         requestId.current += 1;
-        setItems([]);
+        setResult(undefined);
       };
     }, [fetchPendingExpenses]),
   );
@@ -78,19 +62,33 @@ export default function ApprovalList({ navigation }: Props) {
   return (
     <View style={{ flex: 1 }}>
       <FlatList
-        data={items}
+        data={result?.status === "ready" ? result.items : []}
         keyExtractor={(item) => item.id}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={fetchPendingExpenses} />
+          <RefreshControl refreshing={result === undefined} onRefresh={fetchPendingExpenses} />
         }
         contentContainerStyle={{
           padding: 16,
           paddingBottom: 80,
         }}
+        ListHeaderComponent={result?.status === "ready" ? (
+          <View style={styles.header}>
+            <Text variant="titleMedium">{result.groupName}</Text>
+            {result.readOnly && <Text>現在は閲覧のみ可能です。申請と判定は一時停止中です。</Text>}
+          </View>
+        ) : null}
         ListEmptyComponent={
-          <Text style={{ textAlign: "center", marginTop: 40 }}>
-            承認待ちの経費はありません
-          </Text>
+          <View style={styles.empty}>
+            {result === undefined ? <ActivityIndicator accessibilityLabel="承認待ちを読み込み中" /> :
+              result === null ? (
+                <>
+                  <Text>承認待ちの経費を取得できませんでした。</Text>
+                  <Button onPress={() => void fetchPendingExpenses()}>再試行</Button>
+                </>
+              ) : result.status === "forbidden" ? <Text>このグループの承認待ち一覧を閲覧する権限がありません。</Text> :
+                result.status === "no-group" ? <Text>家計簿グループを選択してください。</Text> :
+                  <Text>承認待ちの経費はありません</Text>}
+          </View>
         }
         renderItem={({ item }) => (
           <Card mode="elevated" style={styles.card}>
@@ -128,7 +126,9 @@ export default function ApprovalList({ navigation }: Props) {
 
               <Text style={{ marginTop: 12 }}>{formatExpenseApprovalState(item.approvalState)}</Text>
               {item.approvalState === "LEGACY_PENDING" && (
-                <Text>作成者が支出詳細から新方式で申請すると、承認・却下できます。</Text>
+                <Text>{result?.status === "ready" && result.readOnly
+                  ? "旧方式の承認待ちです。通常モードに戻ると、作成者が新方式で申請できます。"
+                  : "作成者が支出詳細から新方式で申請すると、承認・却下できます。"}</Text>
               )}
 
               <Button
@@ -151,6 +151,8 @@ export default function ApprovalList({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  header: { gap: 6, marginBottom: 12 },
+  empty: { alignItems: "center", marginTop: 24, gap: 8 },
   card: {
     marginBottom: 12,
   },

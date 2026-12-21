@@ -1,5 +1,6 @@
 import { BatchGetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
+import { canReviewGroupExpenses } from "../../data/expenseReviewRoles";
 import { TRANSACTION_GROUP_INDEX } from "../../data/transactionIndexes";
 import { requireActiveHouseholdMembership } from "./authorization";
 import { createAuthorizationReader } from "./authorizationReader";
@@ -11,9 +12,14 @@ export async function listGroupExpenses(
     { groupId, nextId }: Schema["listGroupExpenses"]["args"],
     issuer: string,
     tables: { membership: string; group: string; transaction: string; request: string },
+    pendingOnly = false,
 ) {
     const reader = createAuthorizationReader(tables.membership, tables.group);
-    await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
+    const authorize = async () => {
+        const { role } = await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
+        if (pendingOnly && !canReviewGroupExpenses(role)) throw new Error("Unauthorized.");
+    };
+    await authorize();
 
     const page = await dynamo.send(new QueryCommand({
         TableName: tables.transaction,
@@ -27,6 +33,7 @@ export async function listGroupExpenses(
 
     const keys = (page.Items ?? []).map(({ id }) => ({ id }));
     if (!keys.length) {
+        await authorize();
         return { items: [], nextId: page.LastEvaluatedKey?.id as string | undefined };
     }
 
@@ -46,7 +53,9 @@ export async function listGroupExpenses(
     }
 
     const expenses = (result.Responses?.[tables.transaction] ?? [])
-        .filter((item) => item.groupId === groupId && item.type === "expense" && item.deletedAt === undefined);
+        .filter((item) => item.groupId === groupId && item.type === "expense" && item.deletedAt === undefined)
+        .filter((item) => !pendingOnly || item.activeApprovalRequestId ||
+            (!item.latestApprovalRequestId && item.approvalStatus === "pending"));
     const approvalStates = await readExpenseApprovalStates(expenses.map((item) => ({
         id: item.id,
         groupId,
@@ -54,7 +63,7 @@ export async function listGroupExpenses(
         activeApprovalRequestId: item.activeApprovalRequestId,
         latestApprovalRequestId: item.latestApprovalRequestId,
     })), tables.request);
-    await requireActiveHouseholdMembership(identity, groupId, issuer, reader);
+    await authorize();
     const items = expenses.map(({
         id, userId, categoryId, title, amount, paymentMethod, transactionDate, storeName, receiptImage,
         approvalStatus, description, activeApprovalRequestId, latestApprovalRequestId,

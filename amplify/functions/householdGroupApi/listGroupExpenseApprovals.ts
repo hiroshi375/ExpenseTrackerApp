@@ -24,7 +24,7 @@ export async function listGroupExpenseApprovals(
         TableName: tables.transaction,
         Key: { id: transactionId },
         ConsistentRead: true,
-        ProjectionExpression: "#type, deletedAt, groupId, createdByUserId, updatedAt, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
+        ProjectionExpression: "#type, deletedAt, groupId, createdByUserId, title, amount, updatedAt, approvalStatus, activeApprovalRequestId, latestApprovalRequestId",
         ExpressionAttributeNames: { "#type": "type" },
     }));
     if (!expense || expense.deletedAt !== undefined || expense.type !== "expense") {
@@ -94,6 +94,7 @@ export async function listGroupExpenseApprovals(
         throw new Error("Unauthorized.");
     }
     const canSubmit = isCreator && !activeApprovalRequestId &&
+        typeof expense.title === "string" && typeof expense.amount === "number" && Number.isFinite(expense.amount) &&
         typeof updatedAt === "string" && Number.isFinite(Date.parse(updatedAt)) &&
         (approvalStatus == null || ["", "pending", "rejected"].includes(approvalStatus));
     return {
@@ -101,6 +102,8 @@ export async function listGroupExpenseApprovals(
         nextRequestedAt: page.LastEvaluatedKey?.requestedAt,
         nextRequestId: page.LastEvaluatedKey?.requestId,
         submitVersion: !approvalReadOnly && canSubmit ? updatedAt : undefined,
+        submitTitle: !approvalReadOnly && canSubmit ? expense.title : undefined,
+        submitAmount: !approvalReadOnly && canSubmit ? expense.amount : undefined,
         reviewRequestId: !approvalReadOnly && mayReview ? activeApprovalRequestId : undefined,
         hasPendingRequest: Boolean(activeApprovalRequestId),
         approvalStatus,

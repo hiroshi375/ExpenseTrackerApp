@@ -136,6 +136,19 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        GroupPendingApprovalPage: a.customType({
+            items: a.ref("GroupExpenseListItem").required().array().required(),
+            nextId: a.id(),
+            readOnly: a.boolean().required(),
+        }),
+
+        listGroupPendingApprovals: a
+            .query()
+            .arguments({ groupId: a.id().required(), nextId: a.id() })
+            .returns(a.ref("GroupPendingApprovalPage").required())
+            .authorization((allow) => [allow.authenticated()])
+            .handler(a.handler.function(householdGroupApi)),
+
         GroupBudgetCategoryAmount: a.customType({
             categoryId: a.id().required(),
             amount: a.integer().required(),
@@ -294,6 +307,8 @@ const schema = a
             nextRequestedAt: a.datetime(),
             nextRequestId: a.id(),
             submitVersion: a.datetime(),
+            submitTitle: a.string(),
+            submitAmount: a.float(),
             reviewRequestId: a.id(),
             hasPendingRequest: a.boolean().required(),
             approvalStatus: a.string(),
