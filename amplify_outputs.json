@@ -35,6 +35,161 @@
     "model_introspection": {
       "version": 1,
       "models": {
+        "Income": {
+          "name": "Income",
+          "fields": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "incomeId": {
+              "name": "incomeId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "dateIncomeKey": {
+              "name": "dateIncomeKey",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "createFingerprint": {
+              "name": "createFingerprint",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "receivedOn": {
+              "name": "receivedOn",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": []
+            },
+            "category": {
+              "name": "category",
+              "isArray": false,
+              "type": {
+                "enum": "IncomeCategory"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "createdByUserId": {
+              "name": "createdByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "updatedByUserId": {
+              "name": "updatedByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "version": {
+              "name": "version",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            },
+            "createdAt": {
+              "name": "createdAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            }
+          },
+          "syncable": true,
+          "pluralName": "Incomes",
+          "attributes": [
+            {
+              "type": "model",
+              "properties": {
+                "queries": null,
+                "mutations": null,
+                "subscriptions": null
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "fields": [
+                  "groupId",
+                  "incomeId"
+                ]
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "name": "incomeByGroupDate",
+                "queryField": null,
+                "fields": [
+                  "groupId",
+                  "dateIncomeKey"
+                ]
+              }
+            },
+            {
+              "type": "auth",
+              "properties": {
+                "rules": [
+                  {
+                    "allow": "private",
+                    "operations": [
+                      "create",
+                      "update",
+                      "delete",
+                      "read"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "primaryKeyInfo": {
+            "isCustomPrimaryKey": true,
+            "primaryKeyFieldName": "groupId",
+            "sortKeyFieldNames": [
+              "incomeId"
+            ]
+          }
+        },
         "User": {
           "name": "User",
           "fields": {
@@ -172,6 +327,29 @@
               "isRequired": false,
               "attributes": []
             },
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": {
+                "enum": "CategoryStatus"
+              },
+              "isRequired": false,
+              "attributes": []
+            },
+            "createdByUserId": {
+              "name": "createdByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
             "createdAt": {
               "name": "createdAt",
               "isArray": false,
@@ -194,7 +372,11 @@
           "attributes": [
             {
               "type": "model",
-              "properties": {}
+              "properties": {
+                "queries": null,
+                "mutations": null,
+                "subscriptions": null
+              }
             },
             {
               "type": "auth",
@@ -203,9 +385,6 @@
                   {
                     "allow": "private",
                     "operations": [
-                      "create",
-                      "update",
-                      "delete",
                       "read"
                     ]
                   }
@@ -384,7 +563,189 @@
           "attributes": [
             {
               "type": "model",
-              "properties": {}
+              "properties": {
+                "queries": null,
+                "mutations": null,
+                "subscriptions": null
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "name": "transactions-by-group",
+                "queryField": null,
+                "fields": [
+                  "groupId"
+                ]
+              }
+            },
+            {
+              "type": "auth",
+              "properties": {
+                "rules": [
+                  {
+                    "allow": "private",
+                    "operations": [
+                      "read"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "primaryKeyInfo": {
+            "isCustomPrimaryKey": false,
+            "primaryKeyFieldName": "id",
+            "sortKeyFieldNames": []
+          }
+        },
+        "ApprovalRequest": {
+          "name": "ApprovalRequest",
+          "fields": {
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionId": {
+              "name": "transactionId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedByUserId": {
+              "name": "requestedByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedAt": {
+              "name": "requestedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionUpdatedAt": {
+              "name": "transactionUpdatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedTitle": {
+              "name": "requestedTitle",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedAmount": {
+              "name": "requestedAmount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalRequestStatus"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "decidedByUserId": {
+              "name": "decidedByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "decidedAt": {
+              "name": "decidedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "decisionComment": {
+              "name": "decisionComment",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "createdAt": {
+              "name": "createdAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            }
+          },
+          "syncable": true,
+          "pluralName": "ApprovalRequests",
+          "attributes": [
+            {
+              "type": "model",
+              "properties": {
+                "queries": null,
+                "mutations": null,
+                "subscriptions": null
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "fields": [
+                  "requestId"
+                ]
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "name": "approvalRequestsByTransaction",
+                "queryField": null,
+                "fields": [
+                  "transactionId",
+                  "requestedAt"
+                ]
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "name": "approvalRequestsByGroupStatus",
+                "queryField": null,
+                "fields": [
+                  "groupId",
+                  "status",
+                  "requestedAt"
+                ]
+              }
             },
             {
               "type": "auth",
@@ -404,9 +765,159 @@
             }
           ],
           "primaryKeyInfo": {
-            "isCustomPrimaryKey": false,
-            "primaryKeyFieldName": "id",
+            "isCustomPrimaryKey": true,
+            "primaryKeyFieldName": "requestId",
             "sortKeyFieldNames": []
+          }
+        },
+        "ApprovalHistory": {
+          "name": "ApprovalHistory",
+          "fields": {
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "eventKey": {
+              "name": "eventKey",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionId": {
+              "name": "transactionId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "action": {
+              "name": "action",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalHistoryAction"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "previousStatus": {
+              "name": "previousStatus",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalRequestStatus"
+              },
+              "isRequired": false,
+              "attributes": []
+            },
+            "nextStatus": {
+              "name": "nextStatus",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalRequestStatus"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "actorUserId": {
+              "name": "actorUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "actorRole": {
+              "name": "actorRole",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalActorRole"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "occurredAt": {
+              "name": "occurredAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "comment": {
+              "name": "comment",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "createdAt": {
+              "name": "createdAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            }
+          },
+          "syncable": true,
+          "pluralName": "ApprovalHistories",
+          "attributes": [
+            {
+              "type": "model",
+              "properties": {
+                "queries": null,
+                "mutations": null,
+                "subscriptions": null
+              }
+            },
+            {
+              "type": "key",
+              "properties": {
+                "fields": [
+                  "requestId",
+                  "eventKey"
+                ]
+              }
+            },
+            {
+              "type": "auth",
+              "properties": {
+                "rules": [
+                  {
+                    "allow": "private",
+                    "operations": [
+                      "create",
+                      "update",
+                      "delete",
+                      "read"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "primaryKeyInfo": {
+            "isCustomPrimaryKey": true,
+            "primaryKeyFieldName": "requestId",
+            "sortKeyFieldNames": [
+              "eventKey"
+            ]
           }
         },
         "HouseholdGroup": {
@@ -479,7 +990,9 @@
           "attributes": [
             {
               "type": "model",
-              "properties": {}
+              "properties": {
+                "mutations": null
+              }
             },
             {
               "type": "key",
@@ -507,13 +1020,10 @@
                     "provider": "userPools",
                     "ownerField": "createdByOwner",
                     "allow": "owner",
-                    "identityClaim": "cognito:username",
                     "operations": [
-                      "create",
-                      "update",
-                      "delete",
                       "read"
-                    ]
+                    ],
+                    "identityClaim": "cognito:username"
                   },
                   {
                     "provider": "userPools",
@@ -691,13 +1201,10 @@
                     "provider": "userPools",
                     "ownerField": "createdByOwner",
                     "allow": "owner",
-                    "identityClaim": "cognito:username",
                     "operations": [
-                      "create",
-                      "update",
-                      "delete",
                       "read"
-                    ]
+                    ],
+                    "identityClaim": "cognito:username"
                   }
                 ]
               }
@@ -713,6 +1220,65 @@
         }
       },
       "enums": {
+        "IncomeCategory": {
+          "name": "IncomeCategory",
+          "values": [
+            "SALARY",
+            "SIDE_INCOME",
+            "OTHER",
+            "UNCATEGORIZED"
+          ]
+        },
+        "GroupExpenseApprovalState": {
+          "name": "GroupExpenseApprovalState",
+          "values": [
+            "UNSUBMITTED",
+            "PENDING",
+            "APPROVED",
+            "REJECTED",
+            "SUPERSEDED",
+            "LEGACY_PENDING",
+            "LEGACY_APPROVED",
+            "LEGACY_REJECTED",
+            "UNKNOWN"
+          ]
+        },
+        "ApprovalRequestStatus": {
+          "name": "ApprovalRequestStatus",
+          "values": [
+            "PENDING",
+            "APPROVED",
+            "REJECTED",
+            "SUPERSEDED",
+            "CANCELLED"
+          ]
+        },
+        "ApprovalHistoryAction": {
+          "name": "ApprovalHistoryAction",
+          "values": [
+            "SUBMITTED",
+            "APPROVED",
+            "REJECTED",
+            "SUPERSEDED",
+            "CANCELLED"
+          ]
+        },
+        "ApprovalActorRole": {
+          "name": "ApprovalActorRole",
+          "values": [
+            "OWNER",
+            "ADMIN",
+            "APPROVER",
+            "MEMBER"
+          ]
+        },
+        "CategoryStatus": {
+          "name": "CategoryStatus",
+          "values": [
+            "ACTIVE",
+            "ARCHIVED"
+          ]
+        },
         "HouseholdGroupStatus": {
           "name": "HouseholdGroupStatus",
           "values": [
@@ -739,7 +1305,2477 @@
           ]
         }
       },
-      "nonModels": {}
+      "nonModels": {
+        "GroupIncomeItem": {
+          "name": "GroupIncomeItem",
+          "fields": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "incomeId": {
+              "name": "incomeId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "receivedOn": {
+              "name": "receivedOn",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": []
+            },
+            "category": {
+              "name": "category",
+              "isArray": false,
+              "type": {
+                "enum": "IncomeCategory"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "createdByUserId": {
+              "name": "createdByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "updatedByUserId": {
+              "name": "updatedByUserId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "createdAt": {
+              "name": "createdAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "version": {
+              "name": "version",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupIncomePage": {
+          "name": "GroupIncomePage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupIncomeItem"
+              },
+              "isRequired": false,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "nextCursor": {
+              "name": "nextCursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "HouseholdGroupAccess": {
+          "name": "HouseholdGroupAccess",
+          "fields": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "role": {
+              "name": "role",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupExpenseListItem": {
+          "name": "GroupExpenseListItem",
+          "fields": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "userId": {
+              "name": "userId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "approvalStatus": {
+              "name": "approvalStatus",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "approvalState": {
+              "name": "approvalState",
+              "isArray": false,
+              "type": {
+                "enum": "GroupExpenseApprovalState"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "hasPendingApprovalRequest": {
+              "name": "hasPendingApprovalRequest",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            },
+            "hasApprovalRequestHistory": {
+              "name": "hasApprovalRequestHistory",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupExpenseListPage": {
+          "name": "GroupExpenseListPage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupExpenseListItem"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "RecurringExpenseRule": {
+          "name": "RecurringExpenseRule",
+          "fields": {
+            "ruleId": {
+              "name": "ruleId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "revision": {
+              "name": "revision",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            },
+            "active": {
+              "name": "active",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "startDate": {
+              "name": "startDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": []
+            },
+            "endDate": {
+              "name": "endDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": false,
+              "attributes": []
+            },
+            "frequency": {
+              "name": "frequency",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "adjustment": {
+              "name": "adjustment",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "businessDay": {
+              "name": "businessDay",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false,
+              "attributes": []
+            },
+            "holidays": {
+              "name": "holidays",
+              "isArray": true,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            }
+          }
+        },
+        "RecurringExpensePage": {
+          "name": "RecurringExpensePage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "RecurringExpenseRule"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "RecurringExpenseOccurrence": {
+          "name": "RecurringExpenseOccurrence",
+          "fields": {
+            "expenseId": {
+              "name": "expenseId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "nominalDate": {
+              "name": "nominalDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": []
+            },
+            "scheduledDate": {
+              "name": "scheduledDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "RecurringExpenseOccurrencePage": {
+          "name": "RecurringExpenseOccurrencePage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "RecurringExpenseOccurrence"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupTransactionCsvPage": {
+          "name": "GroupTransactionCsvPage",
+          "fields": {
+            "csv": {
+              "name": "csv",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "nextCursor": {
+              "name": "nextCursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "rowCount": {
+              "name": "rowCount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupTransactionCsvRow": {
+          "name": "GroupTransactionCsvRow",
+          "fields": {
+            "row": {
+              "name": "row",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            },
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "message": {
+              "name": "message",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "date": {
+              "name": "date",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": false,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "kind": {
+              "name": "kind",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupTransactionCsvResult": {
+          "name": "GroupTransactionCsvResult",
+          "fields": {
+            "fingerprint": {
+              "name": "fingerprint",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "rows": {
+              "name": "rows",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupTransactionCsvRow"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            }
+          }
+        },
+        "GroupPendingApprovalPage": {
+          "name": "GroupPendingApprovalPage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupExpenseListItem"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "readOnly": {
+              "name": "readOnly",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupBudgetCategoryAmount": {
+          "name": "GroupBudgetCategoryAmount",
+          "fields": {
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupMonthlyBudget": {
+          "name": "GroupMonthlyBudget",
+          "fields": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "monthlyAmount": {
+              "name": "monthlyAmount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false,
+              "attributes": []
+            },
+            "categories": {
+              "name": "categories",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupBudgetCategoryAmount"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "version": {
+              "name": "version",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "canManage": {
+              "name": "canManage",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "MonthlyExpenseCategoryTotal": {
+          "name": "MonthlyExpenseCategoryTotal",
+          "fields": {
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "archived": {
+              "name": "archived",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "count": {
+              "name": "count",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "MonthlyExpenseUserTotal": {
+          "name": "MonthlyExpenseUserTotal",
+          "fields": {
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "MonthlyGroupExpenseSummary": {
+          "name": "MonthlyGroupExpenseSummary",
+          "fields": {
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "totalAmount": {
+              "name": "totalAmount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "expenseCount": {
+              "name": "expenseCount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true,
+              "attributes": []
+            },
+            "categories": {
+              "name": "categories",
+              "isArray": true,
+              "type": {
+                "nonModel": "MonthlyExpenseCategoryTotal"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "users": {
+              "name": "users",
+              "isArray": true,
+              "type": {
+                "nonModel": "MonthlyExpenseUserTotal"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            }
+          }
+        },
+        "GroupMonthlyCashFlow": {
+          "name": "GroupMonthlyCashFlow",
+          "fields": {
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "income": {
+              "name": "income",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "expense": {
+              "name": "expense",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "balance": {
+              "name": "balance",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "ReceiptUpload": {
+          "name": "ReceiptUpload",
+          "fields": {
+            "key": {
+              "name": "key",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "url": {
+              "name": "url",
+              "isArray": false,
+              "type": "AWSURL",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "ReceiptOcrResult": {
+          "name": "ReceiptOcrResult",
+          "fields": {
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "SplitExpenseLine"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            }
+          }
+        },
+        "GroupExpenseDetail": {
+          "name": "GroupExpenseDetail",
+          "fields": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "editVersion": {
+              "name": "editVersion",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "deleteVersion": {
+              "name": "deleteVersion",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "approvalState": {
+              "name": "approvalState",
+              "isArray": false,
+              "type": {
+                "enum": "GroupExpenseApprovalState"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "canViewApprovalHistory": {
+              "name": "canViewApprovalHistory",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupExpenseApprovalEvent": {
+          "name": "GroupExpenseApprovalEvent",
+          "fields": {
+            "eventKey": {
+              "name": "eventKey",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "action": {
+              "name": "action",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalHistoryAction"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "occurredAt": {
+              "name": "occurredAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "actorRole": {
+              "name": "actorRole",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalActorRole"
+              },
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "GroupExpenseApprovalItem": {
+          "name": "GroupExpenseApprovalItem",
+          "fields": {
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedAt": {
+              "name": "requestedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedTitle": {
+              "name": "requestedTitle",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "requestedAmount": {
+              "name": "requestedAmount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": {
+                "enum": "ApprovalRequestStatus"
+              },
+              "isRequired": true,
+              "attributes": []
+            },
+            "events": {
+              "name": "events",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupExpenseApprovalEvent"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            }
+          }
+        },
+        "GroupExpenseApprovalPage": {
+          "name": "GroupExpenseApprovalPage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupExpenseApprovalItem"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "nextRequestedAt": {
+              "name": "nextRequestedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "nextRequestId": {
+              "name": "nextRequestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "submitVersion": {
+              "name": "submitVersion",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "submitTitle": {
+              "name": "submitTitle",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "submitAmount": {
+              "name": "submitAmount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": false,
+              "attributes": []
+            },
+            "reviewRequestId": {
+              "name": "reviewRequestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "hasPendingRequest": {
+              "name": "hasPendingRequest",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "approvalStatus": {
+              "name": "approvalStatus",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "approvalReadOnly": {
+              "name": "approvalReadOnly",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "approvalState": {
+              "name": "approvalState",
+              "isArray": false,
+              "type": {
+                "enum": "GroupExpenseApprovalState"
+              },
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        },
+        "RegisteredReceiptMatch": {
+          "name": "RegisteredReceiptMatch",
+          "fields": {
+            "matched": {
+              "name": "matched",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "expenseId": {
+              "name": "expenseId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "SplitExpenseLine": {
+          "name": "SplitExpenseLine",
+          "fields": {
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true,
+              "attributes": []
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "selectedCategoryId": {
+              "name": "selectedCategoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupCategoryItem": {
+          "name": "GroupCategoryItem",
+          "fields": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true,
+              "attributes": []
+            },
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "archived": {
+              "name": "archived",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            },
+            "color": {
+              "name": "color",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "GroupCategoryPage": {
+          "name": "GroupCategoryPage",
+          "fields": {
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "nonModel": "GroupCategoryItem"
+              },
+              "isRequired": true,
+              "attributes": [],
+              "isArrayNullable": false
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false,
+              "attributes": []
+            },
+            "canManage": {
+              "name": "canManage",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true,
+              "attributes": []
+            }
+          }
+        }
+      },
+      "queries": {
+        "getGroupIncome": {
+          "name": "getGroupIncome",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupIncomeItem"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "incomeId": {
+              "name": "incomeId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        },
+        "listGroupIncome": {
+          "name": "listGroupIncome",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupIncomePage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "checkHouseholdGroupAccess": {
+          "name": "checkHouseholdGroupAccess",
+          "isArray": false,
+          "type": {
+            "nonModel": "HouseholdGroupAccess"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        },
+        "listGroupExpenses": {
+          "name": "listGroupExpenses",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupExpenseListPage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            }
+          }
+        },
+        "listRecurringExpenses": {
+          "name": "listRecurringExpenses",
+          "isArray": false,
+          "type": {
+            "nonModel": "RecurringExpensePage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "listRecurringExpenseOccurrences": {
+          "name": "listRecurringExpenseOccurrences",
+          "isArray": false,
+          "type": {
+            "nonModel": "RecurringExpenseOccurrencePage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "ruleId": {
+              "name": "ruleId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "exportGroupTransactionCsv": {
+          "name": "exportGroupTransactionCsv",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupTransactionCsvPage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "kind": {
+              "name": "kind",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "cursor": {
+              "name": "cursor",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "previewGroupTransactionCsv": {
+          "name": "previewGroupTransactionCsv",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupTransactionCsvResult"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "csv": {
+              "name": "csv",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "listGroupPendingApprovals": {
+          "name": "listGroupPendingApprovals",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupPendingApprovalPage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            }
+          }
+        },
+        "getGroupMonthlyBudget": {
+          "name": "getGroupMonthlyBudget",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupMonthlyBudget"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "getMonthlyGroupExpenseSummary": {
+          "name": "getMonthlyGroupExpenseSummary",
+          "isArray": false,
+          "type": {
+            "nonModel": "MonthlyGroupExpenseSummary"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "includeUsers": {
+              "name": "includeUsers",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false
+            }
+          }
+        },
+        "getGroupMonthlyCashFlow": {
+          "name": "getGroupMonthlyCashFlow",
+          "isArray": true,
+          "type": {
+            "nonModel": "GroupMonthlyCashFlow"
+          },
+          "isRequired": true,
+          "isArrayNullable": false,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "startMonth": {
+              "name": "startMonth",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "endMonth": {
+              "name": "endMonth",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "getReceiptUrl": {
+          "name": "getReceiptUrl",
+          "isArray": false,
+          "type": "AWSURL",
+          "isRequired": true,
+          "arguments": {
+            "expenseId": {
+              "name": "expenseId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        },
+        "getGroupExpense": {
+          "name": "getGroupExpense",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupExpenseDetail"
+          },
+          "isRequired": true,
+          "arguments": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        },
+        "listGroupExpenseApprovals": {
+          "name": "listGroupExpenseApprovals",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupExpenseApprovalPage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "transactionId": {
+              "name": "transactionId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "beforeRequestedAt": {
+              "name": "beforeRequestedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false
+            },
+            "beforeRequestId": {
+              "name": "beforeRequestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            }
+          }
+        },
+        "findRegisteredReceipt": {
+          "name": "findRegisteredReceipt",
+          "isArray": false,
+          "type": {
+            "nonModel": "RegisteredReceiptMatch"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "listGroupCategories": {
+          "name": "listGroupCategories",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupCategoryPage"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "nextId": {
+              "name": "nextId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            }
+          }
+        }
+      },
+      "mutations": {
+        "createGroupIncome": {
+          "name": "createGroupIncome",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupIncomeItem"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "incomeId": {
+              "name": "incomeId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "receivedOn": {
+              "name": "receivedOn",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true
+            },
+            "category": {
+              "name": "category",
+              "isArray": false,
+              "type": {
+                "enum": "IncomeCategory"
+              },
+              "isRequired": true
+            }
+          }
+        },
+        "updateGroupIncome": {
+          "name": "updateGroupIncome",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupIncomeItem"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "incomeId": {
+              "name": "incomeId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "expectedVersion": {
+              "name": "expectedVersion",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "receivedOn": {
+              "name": "receivedOn",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true
+            },
+            "category": {
+              "name": "category",
+              "isArray": false,
+              "type": {
+                "enum": "IncomeCategory"
+              },
+              "isRequired": true
+            }
+          }
+        },
+        "saveRecurringExpense": {
+          "name": "saveRecurringExpense",
+          "isArray": false,
+          "type": {
+            "nonModel": "RecurringExpenseRule"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "ruleId": {
+              "name": "ruleId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "expectedRevision": {
+              "name": "expectedRevision",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false
+            },
+            "active": {
+              "name": "active",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": true
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "startDate": {
+              "name": "startDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true
+            },
+            "endDate": {
+              "name": "endDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": false
+            },
+            "frequency": {
+              "name": "frequency",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "adjustment": {
+              "name": "adjustment",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "businessDay": {
+              "name": "businessDay",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false
+            },
+            "holidays": {
+              "name": "holidays",
+              "isArray": true,
+              "type": "AWSDate",
+              "isRequired": true,
+              "isArrayNullable": false
+            }
+          }
+        },
+        "generateRecurringExpense": {
+          "name": "generateRecurringExpense",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "ruleId": {
+              "name": "ruleId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "periodDate": {
+              "name": "periodDate",
+              "isArray": false,
+              "type": "AWSDate",
+              "isRequired": true
+            }
+          }
+        },
+        "importGroupTransactionCsv": {
+          "name": "importGroupTransactionCsv",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupTransactionCsvResult"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "csv": {
+              "name": "csv",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "expectedFingerprint": {
+              "name": "expectedFingerprint",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "rows": {
+              "name": "rows",
+              "isArray": true,
+              "type": "Int",
+              "isRequired": true,
+              "isArrayNullable": false
+            }
+          }
+        },
+        "saveGroupMonthlyBudget": {
+          "name": "saveGroupMonthlyBudget",
+          "isArray": false,
+          "type": {
+            "nonModel": "GroupMonthlyBudget"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "month": {
+              "name": "month",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "expectedVersion": {
+              "name": "expectedVersion",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true
+            },
+            "monthlyAmount": {
+              "name": "monthlyAmount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false
+            },
+            "categories": {
+              "name": "categories",
+              "isArray": true,
+              "type": {
+                "input": "GroupBudgetCategoryAmountInput"
+              },
+              "isRequired": true,
+              "isArrayNullable": false
+            }
+          }
+        },
+        "prepareReceiptUpload": {
+          "name": "prepareReceiptUpload",
+          "isArray": false,
+          "type": {
+            "nonModel": "ReceiptUpload"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "expenseId": {
+              "name": "expenseId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "size": {
+              "name": "size",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true
+            }
+          }
+        },
+        "recognizeReceipt": {
+          "name": "recognizeReceipt",
+          "isArray": false,
+          "type": {
+            "nonModel": "ReceiptOcrResult"
+          },
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "expenseId": {
+              "name": "expenseId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "key": {
+              "name": "key",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "submitGroupExpenseApproval": {
+          "name": "submitGroupExpenseApproval",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "transactionId": {
+              "name": "transactionId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "expectedUpdatedAt": {
+              "name": "expectedUpdatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            }
+          }
+        },
+        "decideGroupExpenseApproval": {
+          "name": "decideGroupExpenseApproval",
+          "isArray": false,
+          "type": {
+            "enum": "ApprovalRequestStatus"
+          },
+          "isRequired": true,
+          "arguments": {
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "decision": {
+              "name": "decision",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "renameHouseholdGroup": {
+          "name": "renameHouseholdGroup",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "createHouseholdGroupWithOwner": {
+          "name": "createHouseholdGroupWithOwner",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "displayName": {
+              "name": "displayName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "createGroupExpense": {
+          "name": "createGroupExpense",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "deleteGroupExpense": {
+          "name": "deleteGroupExpense",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "expectedUpdatedAt": {
+              "name": "expectedUpdatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            }
+          }
+        },
+        "updateGroupExpense": {
+          "name": "updateGroupExpense",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "expectedUpdatedAt": {
+              "name": "expectedUpdatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "createGroupExpenseSplit": {
+          "name": "createGroupExpenseSplit",
+          "isArray": true,
+          "type": "ID",
+          "isRequired": true,
+          "isArrayNullable": false,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "requestId": {
+              "name": "requestId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "items": {
+              "name": "items",
+              "isArray": true,
+              "type": {
+                "input": "SplitExpenseLineInput"
+              },
+              "isRequired": true,
+              "isArrayNullable": false
+            },
+            "paymentMethod": {
+              "name": "paymentMethod",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "transactionDate": {
+              "name": "transactionDate",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": true
+            },
+            "storeName": {
+              "name": "storeName",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "receiptImage": {
+              "name": "receiptImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "createGroupCategory": {
+          "name": "createGroupCategory",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "color": {
+              "name": "color",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "iconImage": {
+              "name": "iconImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "updateGroupCategory": {
+          "name": "updateGroupCategory",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "name": {
+              "name": "name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "color": {
+              "name": "color",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "iconImage": {
+              "name": "iconImage",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        },
+        "archiveGroupCategory": {
+          "name": "archiveGroupCategory",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        },
+        "restoreGroupCategory": {
+          "name": "restoreGroupCategory",
+          "isArray": false,
+          "type": "ID",
+          "isRequired": true,
+          "arguments": {
+            "groupId": {
+              "name": "groupId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            }
+          }
+        }
+      },
+      "inputs": {
+        "GroupBudgetCategoryAmountInput": {
+          "name": "GroupBudgetCategoryAmountInput",
+          "attributes": {
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": true
+            }
+          }
+        },
+        "SplitExpenseLineInput": {
+          "name": "SplitExpenseLineInput",
+          "attributes": {
+            "title": {
+              "name": "title",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "amount": {
+              "name": "amount",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": true
+            },
+            "categoryId": {
+              "name": "categoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "selectedCategoryId": {
+              "name": "selectedCategoryId",
+              "isArray": false,
+              "type": "ID",
+              "isRequired": false
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            }
+          }
+        }
+      }
     }
   },
   "storage": {

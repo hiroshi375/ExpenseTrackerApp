@@ -23,7 +23,7 @@ const backend = defineBackend({
 Aspects.of(backend.stack).add({
   visit(construct) {
     // Amplify's sandbox defaults also change native DynamoDB table retention.
-    if ((construct === receiptRegistration.node.defaultChild || construct === monthlyBudget.node.defaultChild) &&
+    if ((construct === receiptRegistration.node.defaultChild || construct === monthlyBudget.node.defaultChild || construct === recurringExpense.node.defaultChild) &&
         construct instanceof CfnResource) {
       construct.applyRemovalPolicy(RemovalPolicy.RETAIN);
     }
@@ -51,6 +51,23 @@ const monthlyBudget = new Table(backend.createStack("monthly-budget"), "GroupMon
   deletionProtection: true,
   removalPolicy: RemovalPolicy.RETAIN,
 });
+const recurringExpense = new Table(backend.createStack("recurring-expense"), "RecurringExpense", {
+  partitionKey: { name: "groupId", type: AttributeType.STRING },
+  sortKey: { name: "key", type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  deletionProtection: true,
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+backend.householdGroupApi.addEnvironment("RECURRING_EXPENSE_TABLE_NAME", recurringExpense.tableName);
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:GetItem", "dynamodb:Query"],
+  resources: [recurringExpense.tableArn],
+}));
+householdGroupLambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:PutItem", "dynamodb:ConditionCheckItem"],
+  resources: [recurringExpense.tableArn],
+  conditions: { StringEquals: { "dynamodb:EnclosingOperation": "TransactWriteItems" } },
+}));
 backend.householdGroupApi.addEnvironment("GROUP_MONTHLY_BUDGET_TABLE_NAME", monthlyBudget.tableName);
 backend.householdGroupApi.addEnvironment("RECEIPT_REGISTRATION_TABLE_NAME", receiptRegistration.tableName);
 householdGroupLambda.addToRolePolicy(new PolicyStatement({

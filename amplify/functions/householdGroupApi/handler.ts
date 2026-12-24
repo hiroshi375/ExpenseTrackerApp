@@ -1,3 +1,4 @@
+import { handleRecurringExpense, type RecurringExpenseEvent } from "./recurringExpense";
 import { handleTransactionCsv, type TransactionCsvEvent } from "./transactionCsv";
 import { getGroupMonthlyCashFlow, type MonthlyCashFlowEvent } from "./getGroupMonthlyCashFlow";
 import { handleIncome, type IncomeEvent } from "./income";
@@ -43,6 +44,7 @@ type CreateExpenseEvent = Parameters<Schema["createGroupExpense"]["functionHandl
 type UpdateExpenseEvent = Parameters<Schema["updateGroupExpense"]["functionHandler"]>[0];
 type SplitExpenseEvent = Parameters<Schema["createGroupExpenseSplit"]["functionHandler"]>[0];
 type ResolverEvent =
+    | RecurringExpenseEvent
     | TransactionCsvEvent
     | IncomeEvent
     | BudgetEvent
@@ -73,6 +75,17 @@ export const handler = async (event: ResolverEvent) => {
         process.env;
     if (!COGNITO_ISSUER || !GROUP_MEMBER_TABLE_NAME || !HOUSEHOLD_GROUP_TABLE_NAME) {
         throw new Error("Household group authorization is not configured.");
+    }
+
+    if (event.fieldName === "listRecurringExpenses" || event.fieldName === "saveRecurringExpense" ||
+        event.fieldName === "generateRecurringExpense" || event.fieldName === "listRecurringExpenseOccurrences") {
+        const recurring = process.env.RECURRING_EXPENSE_TABLE_NAME;
+        const transaction = process.env.TRANSACTION_TABLE_NAME;
+        const category = process.env.CATEGORY_TABLE_NAME;
+        if (!recurring || !transaction || !category) throw new Error("Recurring expense storage is not configured.");
+        return handleRecurringExpense(event, COGNITO_ISSUER, {
+            group: HOUSEHOLD_GROUP_TABLE_NAME, membership: GROUP_MEMBER_TABLE_NAME, recurring, transaction, category,
+        });
     }
 
     if (event.fieldName === "exportGroupTransactionCsv" || event.fieldName === "previewGroupTransactionCsv" ||

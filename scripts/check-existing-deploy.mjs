@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const stack = "amplify-expensetrackerapp-satouhiroshi-sandbox-5a2597929c";
 const tableType = "Custom::AmplifyDynamoDBTable";
-const groupMonthlyBudgetLocation = "monthlybudget093CE787/GroupMonthlyBudget9EA9530B";
+const recurringExpenseLocation = "recurringexpense83377E81/RecurringExpenseBA82813A";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
 function collect(template, parents, resources, readNested) {
@@ -19,6 +19,7 @@ function collect(template, parents, resources, readNested) {
             collect(nested, location, resources, readChildren);
         } else if (
             resource.Type === tableType ||
+            resource.Type === "AWS::AppSync::GraphQLApi" ||
             resource.Type === "AWS::DynamoDB::Table" ||
             resource.Type === "AWS::DynamoDB::GlobalTable" ||
             (resource.Type === "AWS::Lambda::Function" &&
@@ -85,7 +86,7 @@ function hasTableSafeguards(properties) {
         properties.deletionProtectionEnabled === true;
 }
 
-function isProtectedGroupMonthlyBudget(resource) {
+function isProtectedRecurringExpense(resource) {
     if (resource?.Type !== "AWS::DynamoDB::Table" ||
         resource.DeletionPolicy !== "Retain" ||
         resource.UpdateReplacePolicy !== "Retain" ||
@@ -97,13 +98,13 @@ function isProtectedGroupMonthlyBudget(resource) {
     return isDeepStrictEqual(properties, {
         AttributeDefinitions: [
             { AttributeName: "groupId", AttributeType: "S" },
-            { AttributeName: "month", AttributeType: "S" },
+            { AttributeName: "key", AttributeType: "S" },
         ],
         BillingMode: "PAY_PER_REQUEST",
         DeletionProtectionEnabled: true,
         KeySchema: [
             { AttributeName: "groupId", KeyType: "HASH" },
-            { AttributeName: "month", KeyType: "RANGE" },
+            { AttributeName: "key", KeyType: "RANGE" },
         ],
     });
 }
@@ -120,8 +121,8 @@ function inspect(before, after) {
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
-        if (!current && id === groupMonthlyBudgetLocation && isProtectedGroupMonthlyBudget(next)) {
-            additions.push("GroupMonthlyBudget");
+        if (!current && id === recurringExpenseLocation && isProtectedRecurringExpense(next)) {
+            additions.push("RecurringExpense");
             continue;
         }
         if (!current || !next || current.Type !== next.Type) {
@@ -153,7 +154,7 @@ function inspect(before, after) {
                 }
             }
         } else if (!isDeepStrictEqual(old, proposed)) {
-            failures.push(`${id}: DynamoDB or table provider definition changed.`);
+            failures.push(`${id}: protected resource definition changed.`);
         }
     }
     return { failures, additions };
