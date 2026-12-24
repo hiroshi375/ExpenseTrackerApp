@@ -9,7 +9,8 @@
         "userInterfaceStyle": "automatic",
         "ios": {
             "supportsTablet": true,
-            "bundleIdentifier": "com.anonymous.ExpenseTrackerApp"
+            "bundleIdentifier": "com.anonymous.ExpenseTrackerApp",
+            "buildNumber": "6"
         },
         "android": {
             "adaptiveIcon": {
@@ -19,7 +20,8 @@
                 "monochromeImage": "./assets/images/android-icon-monochrome.png"
             },
             "predictiveBackGestureEnabled": false,
-            "package": "com.anonymous.ExpenseTrackerApp"
+            "package": "com.anonymous.ExpenseTrackerApp",
+            "versionCode": 9
         },
         "web": {
             "output": "single",

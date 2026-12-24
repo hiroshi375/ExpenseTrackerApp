@@ -51,6 +51,42 @@ module.exports = ({ config }) => {
         throw new Error(`Amplify environment mismatch: ${variant}`);
     }
 
+    // Validate required Amplify Gen2 custom operations before building.
+    const introspection = amplifyOutputs.data?.model_introspection;
+
+    const requiredQueries = [
+        "listGroupExpenses",
+        "getGroupExpense",
+        "listGroupIncome",
+        "getGroupIncome",
+        "listRecurringExpenses",
+        "listRecurringExpenseOccurrences",
+    ];
+
+    const requiredMutations = [
+        "createGroupIncome",
+        "updateGroupIncome",
+        "saveRecurringExpense",
+        "generateRecurringExpense",
+    ];
+
+    const missingOperations = [
+        ...requiredQueries
+            .filter(name => !introspection?.queries?.[name])
+            .map(name => `Query.${name}`),
+        ...requiredMutations
+            .filter(name => !introspection?.mutations?.[name])
+            .map(name => `Mutation.${name}`),
+    ];
+
+    if (missingOperations.length > 0) {
+        throw new Error(
+            `Amplify API definitions missing (${variant}): ` +
+            `${missingOperations.join(", ")}. ` +
+            `Regenerate and validate ${configFile} before building.`
+        );
+    }
+
     const extra = {
         ...config.extra,
     };

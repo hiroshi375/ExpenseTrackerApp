@@ -86,6 +86,9 @@ export async function listHouseholdGroupsForUser(
             );
 
             if (groupResult.errors?.length) {
+                if (groupResult.errors.every(({ message, errorType }) =>
+                    errorType === "Unauthorized" || /^Not Authorized to access getHouseholdGroup\b/.test(message),
+                )) return null;
                 throw new Error("家計簿グループの取得に失敗しました。");
             }
 

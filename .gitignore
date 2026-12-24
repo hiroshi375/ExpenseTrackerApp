@@ -56,3 +56,7 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Local Expo module Android build artifacts
+/modules/sign-in-autofill/android/.gradle/
+/modules/sign-in-autofill/android/build/

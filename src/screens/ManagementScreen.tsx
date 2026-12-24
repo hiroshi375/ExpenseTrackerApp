@@ -36,6 +36,12 @@ export default function ManagementScreen({ navigation }: NativeStackScreenProps<
                         CSV入出力
                     </Button>
                 )}
+                {group && (group.role === "OWNER" || group.role === "ADMIN") && (
+                    <Button mode="outlined" icon="calendar-sync-outline"
+                        onPress={() => navigation.navigate("RecurringExpenses", { groupId: group.groupId })}>
+                        定期支出
+                    </Button>
+                )}
             </ScrollView>
             <PrimaryNavigation navigation={navigation} current="Management" />
         </View>

@@ -136,6 +136,45 @@ const schema = a
             .authorization((allow) => [allow.authenticated()])
             .handler(a.handler.function(householdGroupApi)),
 
+        RecurringExpenseRule: a.customType({
+            ruleId: a.id().required(), revision: a.integer().required(), active: a.boolean().required(),
+            title: a.string().required(), amount: a.float().required(), storeName: a.string().required(),
+            paymentMethod: a.string().required(), categoryId: a.id().required(), startDate: a.date().required(),
+            endDate: a.date(), frequency: a.string().required(), adjustment: a.string().required(),
+            businessDay: a.integer(), holidays: a.date().required().array().required(),
+        }),
+        RecurringExpensePage: a.customType({
+            items: a.ref("RecurringExpenseRule").required().array().required(), cursor: a.string(),
+        }),
+        listRecurringExpenses: a.query()
+            .arguments({ groupId: a.id().required(), cursor: a.string() })
+            .returns(a.ref("RecurringExpensePage").required())
+            .authorization((allow) => [allow.authenticated()]).handler(a.handler.function(householdGroupApi)),
+        RecurringExpenseOccurrence: a.customType({
+            expenseId: a.id().required(), nominalDate: a.date().required(), scheduledDate: a.date().required(),
+        }),
+        RecurringExpenseOccurrencePage: a.customType({
+            items: a.ref("RecurringExpenseOccurrence").required().array().required(), cursor: a.string(),
+        }),
+        listRecurringExpenseOccurrences: a.query()
+            .arguments({ groupId: a.id().required(), ruleId: a.id().required(), cursor: a.string() })
+            .returns(a.ref("RecurringExpenseOccurrencePage").required())
+            .authorization((allow) => [allow.authenticated()]).handler(a.handler.function(householdGroupApi)),
+        saveRecurringExpense: a.mutation()
+            .arguments({
+                groupId: a.id().required(), ruleId: a.id().required(), expectedRevision: a.integer(),
+                active: a.boolean().required(), title: a.string().required(), amount: a.float().required(),
+                storeName: a.string().required(), paymentMethod: a.string().required(), categoryId: a.id(),
+                startDate: a.date().required(), endDate: a.date(), frequency: a.string().required(),
+                adjustment: a.string().required(), businessDay: a.integer(), holidays: a.date().required().array().required(),
+            })
+            .returns(a.ref("RecurringExpenseRule").required())
+            .authorization((allow) => [allow.authenticated()]).handler(a.handler.function(householdGroupApi)),
+        generateRecurringExpense: a.mutation()
+            .arguments({ groupId: a.id().required(), ruleId: a.id().required(), periodDate: a.date().required() })
+            .returns(a.id().required())
+            .authorization((allow) => [allow.authenticated()]).handler(a.handler.function(householdGroupApi)),
+
         GroupTransactionCsvPage: a.customType({
             csv: a.string().required(),
             nextCursor: a.string(),

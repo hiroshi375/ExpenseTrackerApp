@@ -11,6 +11,7 @@ import HomeScreen from "../screens/HomeScreen";
 import IncomeFormScreen from "../screens/IncomeFormScreen";
 import IncomeListScreen from "../screens/IncomeListScreen";
 import ManagementScreen from "../screens/ManagementScreen";
+import RecurringExpenseScreen from "../screens/RecurringExpenseScreen";
 import TransactionCsvScreen from "../screens/TransactionCsvScreen";
 import { getMyProfile } from "../services/profileService";
 import ApprovalList from "../screens/ApprovalList";
@@ -36,6 +37,7 @@ export type SplitExpenseItem = {
 export type RootStackParamList = {
     Home: { month?: string; savedIncome?: { groupId: string; userId: string; incomeId: string } } | undefined;
     Management: undefined;
+    RecurringExpenses: { groupId: string };
     TransactionCsv: { groupId: string };
     IncomeList: { groupId: string; groupName: string; userId: string; month: string; savedIncomeId?: string };
     IncomeCreate: { groupId: string; groupName: string; userId: string; incomeId?: string; returnToIncomeList?: boolean };
@@ -182,6 +184,7 @@ export default function RootNavigator() {
             <Stack.Navigator initialRouteName="Home">
                 <Stack.Screen name="Home" component={HomeScreen} options={{ title: "ホーム" }} />
                 <Stack.Screen name="Management" component={ManagementScreen} options={{ title: "管理" }} />
+                <Stack.Screen name="RecurringExpenses" component={RecurringExpenseScreen} options={{ title: "定期支出" }} />
                 <Stack.Screen name="TransactionCsv" component={TransactionCsvScreen} options={{ title: "CSV入出力" }} />
                 <Stack.Screen name="IncomeList" component={IncomeListScreen} options={{ title: "収入明細" }} />
                 <Stack.Screen name="IncomeCreate" component={IncomeFormScreen} options={({ route }) => ({ title: route.params.incomeId === undefined ? "収入登録" : "収入を編集" })} />
