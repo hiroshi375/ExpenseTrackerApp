@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { GetCommand, QueryCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import type { Schema } from "../../data/resource";
 import { requireActiveHouseholdMembership } from "./authorization";
@@ -6,14 +5,19 @@ import { createAuthorizationReader } from "./authorizationReader";
 import { dynamo } from "./dynamo";
 import { activeMembershipConditions, normalizeExpenseDetails } from "./expenseWrite";
 import { activeCategoryConditions, normalizeCategoryId } from "./groupCategories";
-import { isRecurringDate, recurringToday, resolveRecurringDate } from "./recurringExpenseCalendar";
+import { isRecurringDate } from "./recurringExpenseCalendar";
+import {
+    generateRecurringExpense,
+    type RecurringExpenseTables,
+    type RecurringExpenseRule,
+} from "./recurringExpenseGeneration";
 
 type Operation = "listRecurringExpenses" | "listRecurringExpenseOccurrences" | "saveRecurringExpense" | "generateRecurringExpense";
 export type RecurringExpenseEvent = {
     [Name in Operation]: { fieldName: Name; identity: unknown; arguments: Schema[Name]["args"] };
 }[Operation];
-type Tables = { group: string; membership: string; recurring: string; transaction: string; category: string };
-type Rule = Schema["RecurringExpenseRule"]["type"] & { groupId: string; key: string };
+type Tables = RecurringExpenseTables;
+type Rule = RecurringExpenseRule;
 const validId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function handleRecurringExpense(event: RecurringExpenseEvent, issuer: string, tables: Tables) {
@@ -86,9 +90,46 @@ export async function handleRecurringExpense(event: RecurringExpenseEvent, issue
             throw new Error("頻度を変える場合は、停止して新しい設定を作成してください。");
         }
         const categoryId = normalizeCategoryId(event.arguments.categoryId);
-        const item: Rule = { groupId, key, ruleId, revision: (expectedRevision ?? 0) + 1, active,
-            title: details.title, amount, storeName: details.storeName, paymentMethod: details.paymentMethod,
-            categoryId, startDate, endDate, frequency, adjustment, businessDay, holidays: [...new Set(holidays)].sort() };
+        const now = new Date().toISOString();
+
+        const item: Rule = {
+            groupId,
+            key,
+            ruleId,
+            revision: (expectedRevision ?? 0) + 1,
+            active,
+            title: details.title,
+            amount,
+            storeName: details.storeName,
+            paymentMethod: details.paymentMethod,
+            categoryId,
+            startDate,
+            endDate,
+            frequency,
+            adjustment,
+            businessDay,
+            holidays: [...new Set(holidays)].sort(),
+
+            // 新規登録時のみ登録者と登録日時を設定する。
+            // 既存データの登録者が不明な場合は推測で補完しない。
+            ...(current
+                ? {
+                    ...(current.createdByUserId != null && {
+                        createdByUserId: current.createdByUserId,
+                    }),
+                    ...(current.createdAt != null && {
+                        createdAt: current.createdAt,
+                    }),
+                }
+                : {
+                    createdByUserId: membership.userId,
+                    createdAt: now,
+                }),
+
+            // 最終更新者と更新日時は保存のたびに更新する。
+            updatedByUserId: membership.userId,
+            updatedAt: now,
+        };
         await dynamo.send(new TransactWriteCommand({ TransactItems: [
             ...activeMembershipConditions(tables, membership),
             ...(active ? activeCategoryConditions(tables.category, groupId, [categoryId]) : []),
@@ -100,41 +141,12 @@ export async function handleRecurringExpense(event: RecurringExpenseEvent, issue
         return item;
     }
 
-    const rule = await get(key) as Rule | undefined;
-    if (!rule?.active) throw new Error("定期支出の設定が停止中、または見つかりません。");
-    const occurrence = resolveRecurringDate(rule, event.arguments.periodDate);
-    if (!occurrence || occurrence.scheduledDate > recurringToday()) throw new Error("発生日を確認してください。");
-    const occurrenceKey = `occurrence:${ruleId}:${occurrence.period}`;
-    const previous = await get(occurrenceKey);
-    if (typeof previous?.expenseId === "string") return previous.expenseId;
-
-    const id = randomUUID();
-    const now = new Date().toISOString();
-    const details = normalizeExpenseDetails({
-        title: rule.title, amount: rule.amount, storeName: rule.storeName, paymentMethod: rule.paymentMethod,
-        transactionDate: occurrence.scheduledDate + "T00:00:00+09:00",
+    return generateRecurringExpense({
+        tables,
+        groupId,
+        ruleId,
+        periodDate: event.arguments.periodDate,
+        membership,
+        reauthorize: authorize,
     });
-    try {
-        await dynamo.send(new TransactWriteCommand({ TransactItems: [
-            ...activeMembershipConditions(tables, membership),
-            ...activeCategoryConditions(tables.category, groupId, [rule.categoryId]),
-            { ConditionCheck: { TableName: tables.recurring, Key: { groupId, key },
-                ConditionExpression: "revision = :revision AND active = :enabled",
-                ExpressionAttributeValues: { ":revision": rule.revision, ":enabled": true } } },
-            { Put: { TableName: tables.recurring, Item: { groupId, key: occurrenceKey, expenseId: id, ruleId, ...occurrence },
-                ConditionExpression: "attribute_not_exists(groupId)" } },
-            { Put: { TableName: tables.transaction, Item: {
-                id, groupId, userId: membership.userId, createdByUserId: membership.userId,
-                type: "expense", __typename: "Transaction", createdAt: now, updatedAt: now,
-                categoryId: rule.categoryId, ...details,
-            }, ConditionExpression: "attribute_not_exists(id)" } },
-        ] }));
-        return id;
-    } catch (error) {
-        // A competing invocation or a lost response may have already saved this occurrence.
-        await authorize();
-        const saved = await get(occurrenceKey);
-        if (typeof saved?.expenseId === "string") return saved.expenseId;
-        throw error;
-    }
 }
