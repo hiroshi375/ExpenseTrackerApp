@@ -109,31 +109,67 @@ function isProtectedRecurringExpense(resource) {
     });
 }
 
-function inspect(before, after) {
+function inspect(before, after, { allowRecurringAddition = false } = {}) {
     const failures = [];
     const additions = [];
-    const tables = [...after].filter(([, resource]) => resource.Type === tableType);
-    if (!tables.some(([id]) => id.endsWith("/TransactionTable")) ||
-        ![...after.values()].some((resource) => resource.Type === "AWS::Lambda::Function")) {
-        failures.push("Transaction table or Amplify table provider is missing.");
+    const tables = [...after].filter(
+        ([, resource]) => resource.Type === tableType,
+    );
+    if (
+        !tables.some(([id]) => id.endsWith("/TransactionTable")) ||
+        ![...after.values()].some(
+            (resource) => resource.Type === "AWS::Lambda::Function",
+        )
+    ) {
+        failures.push(
+            "Transaction table or Amplify table provider is missing.",
+        );
     }
 
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const current = before.get(id);
         const next = after.get(id);
-        if (!current && id === recurringExpenseLocation && isProtectedRecurringExpense(next)) {
+        if (
+            allowRecurringAddition &&
+            !current &&
+            id === recurringExpenseLocation &&
+            isProtectedRecurringExpense(next)
+        ) {
             additions.push("RecurringExpense");
             continue;
         }
         if (!current || !next || current.Type !== next.Type) {
-            failures.push(`${id}: protected resource added, removed or changed type.`);
+            failures.push(
+                `${id}: protected resource added, removed or changed type.`,
+            );
             continue;
         }
 
         const old = current.Properties;
         const proposed = next.Properties;
+        // 既存のネイティブDynamoDBテーブルについても、
+        // 削除保護と保持ポリシーを明示的に検証する。
+        if (
+            next.Type === "AWS::DynamoDB::Table" ||
+            next.Type === "AWS::DynamoDB::GlobalTable"
+        ) {
+            if (
+                proposed?.DeletionProtectionEnabled !== true ||
+                next.DeletionPolicy !== "Retain" ||
+                next.UpdateReplacePolicy !== "Retain" ||
+                next.Condition !== undefined
+            ) {
+                failures.push(
+                    `${id}: native table protection is unsafe or unknown.`,
+                );
+            }
+        }
         if (next.Type !== "AWS::Lambda::Function") {
-            for (const key of ["DeletionPolicy", "UpdateReplacePolicy", "Condition"]) {
+            for (const key of [
+                "DeletionPolicy",
+                "UpdateReplacePolicy",
+                "Condition",
+            ]) {
                 if (!isDeepStrictEqual(current[key], next[key])) {
                     failures.push(`${id}: ${key} changed.`);
                 }
@@ -141,14 +177,31 @@ function inspect(before, after) {
         }
         if (next.Type === tableType) {
             if (!hasTableSafeguards(proposed)) {
-                failures.push(`${id}: destructive updates, GSI replacement or deletion protection settings are unsafe or unknown.`);
+                failures.push(
+                    `${id}: destructive updates, GSI replacement or deletion protection settings are unsafe or unknown.`,
+                );
             }
-            for (const key of ["attributeDefinitions", "globalSecondaryIndexes"]) {
-                if (!isDeepStrictEqual(ordered(old[key] ?? []), ordered(proposed[key] ?? []))) {
-                    failures.push(`${id}: ${key} changed; review separately from routine deployment.`);
+            for (const key of [
+                "attributeDefinitions",
+                "globalSecondaryIndexes",
+            ]) {
+                if (
+                    !isDeepStrictEqual(
+                        ordered(old[key] ?? []),
+                        ordered(proposed[key] ?? []),
+                    )
+                ) {
+                    failures.push(
+                        `${id}: ${key} changed; review separately from routine deployment.`,
+                    );
                 }
             }
-            for (const key of ["tableName", "keySchema", "ServiceToken", "localSecondaryIndexes"]) {
+            for (const key of [
+                "tableName",
+                "keySchema",
+                "ServiceToken",
+                "localSecondaryIndexes",
+            ]) {
                 if (!isDeepStrictEqual(old[key], proposed[key])) {
                     failures.push(`${id}: ${key} changed.`);
                 }
@@ -161,15 +214,71 @@ function inspect(before, after) {
 }
 
 try {
-    const [candidate, option, baseline, ...extra] = process.argv.slice(2);
-    if (!candidate || extra.length || (option ? option !== "--baseline" || !baseline : baseline)) {
-        throw new Error("Usage: node scripts/check-existing-deploy.mjs <candidate-cdk.out> [--baseline <baseline-cdk.out>]");
+    const [candidate, ...options] = process.argv.slice(2);
+
+    const usage =
+        "Usage: node scripts/check-existing-deploy.mjs " +
+        "<candidate-cdk.out> " +
+        "[--baseline <baseline-cdk.out>] " +
+        "[--allow-recurring-addition]";
+
+    if (!candidate || candidate.startsWith("--")) {
+        throw new Error(usage);
     }
+
+    let baseline;
+    let allowRecurringAddition = false;
+
+    for (let i = 0; i < options.length; i++) {
+        const option = options[i];
+
+        if (option === "--baseline") {
+            const value = options[++i];
+
+            if (baseline !== undefined || !value || value.startsWith("--")) {
+                throw new Error(usage);
+            }
+
+            baseline = value;
+        } else if (option === "--allow-recurring-addition") {
+            if (allowRecurringAddition) {
+                throw new Error(usage);
+            }
+
+            allowRecurringAddition = true;
+        } else {
+            throw new Error(usage);
+        }
+    }
+
+    // 新規テーブル追加許可はローカル比較に限定する。
+    if (allowRecurringAddition && !baseline) {
+        throw new Error("--allow-recurring-addition requires --baseline.");
+    }
+
     const after = synthesized(candidate);
-    const { failures, additions } = inspect(baseline ? synthesized(baseline) : deployed(), after);
-    if (failures.length) throw new Error(failures.join("\n"));
-    if (additions.length) console.log(`Allowed new tables: ${additions.join(", ")}.`);
-    console.log("PASS: table identity, keys, indexes and provider are unchanged; deletion and replacement safeguards are enabled in the candidate.");
+
+    const before = baseline ? synthesized(baseline) : deployed();
+
+    const { failures, additions } = inspect(before, after, {
+        allowRecurringAddition,
+    });
+
+    if (failures.length) {
+        throw new Error(failures.join("\n"));
+    }
+
+    if (additions.length) {
+        console.log(`Allowed new tables: ${additions.join(", ")}.`);
+    } else {
+        console.log("New protected resources: 0.");
+    }
+
+    console.log(
+        "PASS: table identity, keys, indexes and provider " +
+            "are unchanged; deletion and replacement safeguards " +
+            "are enabled in the candidate.",
+    );
 } catch (error) {
     console.error(`STOP: ${error.message}`);
     process.exitCode = 1;

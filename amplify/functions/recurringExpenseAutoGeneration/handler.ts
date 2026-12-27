@@ -28,14 +28,24 @@ import {
 // ==================================================
 
 type ExecutionStage =
+    | "ENABLEMENT_CHECK"
     | "EVENT_VALIDATION"
     | "CONFIGURATION"
     | "AUTO_GENERATION";
 
+type DisabledExecutionResult = {
+    status: "DISABLED";
+};
+
+type HandlerExecutionResult =
+    | AutoGenerationResult
+    | DisabledExecutionResult;
+
 type ConfigurationErrorCode =
     | "INVALID_SCHEDULE_EVENT"
     | "MISSING_ENVIRONMENT_VARIABLE"
-    | "INVALID_AUTO_GENERATION_CONFIG";
+    | "INVALID_AUTO_GENERATION_CONFIG"
+    | "INVALID_AUTO_GENERATION_ENABLED";
 
 class ExecutionConfigurationError extends Error {
     constructor(
@@ -117,6 +127,31 @@ function requireEnvironment(
     }
 
     return value;
+}
+
+/**
+ * 自動生成の明示的な有効化状態を確認する。
+ *
+ * true  : 自動生成処理を許可する。
+ * false : DynamoDBへアクセスせず正常終了する。
+ * その他: 設定エラーとして処理を停止する。
+ */
+function readAutoGenerationEnabled(): boolean {
+    const value =
+        process.env.AUTO_GENERATION_ENABLED;
+
+    if (value === "true") {
+        return true;
+    }
+
+    if (value === "false") {
+        return false;
+    }
+
+    throw new ExecutionConfigurationError(
+        "INVALID_AUTO_GENERATION_ENABLED",
+        "Invalid auto generation enabled configuration.",
+    );
 }
 
 function readTables(): RecurringExpenseTables {
@@ -201,7 +236,7 @@ function executionTiming(startedAtMs: number): {
 export async function handler(
     event: unknown,
     context?: Pick<Context, "awsRequestId">,
-): Promise<AutoGenerationResult> {
+): Promise<HandlerExecutionResult> {
     const startedAtMs = Date.now();
 
     const requestId =
@@ -213,7 +248,7 @@ export async function handler(
     };
 
     let stage: ExecutionStage =
-        "EVENT_VALIDATION";
+        "ENABLEMENT_CHECK";
 
     let targetDate: string | undefined;
     let scheduledTime: string | undefined;
@@ -231,6 +266,24 @@ export async function handler(
     );
 
     try {
+        // 明示的に有効化されていない限り、
+        // 実行イベントの検証やDynamoDBアクセスへ進まない。
+        if (!readAutoGenerationEnabled()) {
+            console.info(
+                JSON.stringify({
+                    ...logBase,
+                    status: "DISABLED",
+                    ...executionTiming(startedAtMs),
+                }),
+            );
+
+            return {
+                status: "DISABLED",
+            };
+        }
+
+        stage = "EVENT_VALIDATION";
+
         const schedule = resolveTargetDate(event);
 
         targetDate = schedule.targetDate;

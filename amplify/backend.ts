@@ -8,6 +8,7 @@ import { data } from "./data/resource";
 import { TRANSACTION_GROUP_INDEX } from "./data/transactionIndexes";
 import { INCOME_DATE_INDEX } from "./data/incomeIndexes";
 import { householdGroupApi } from "./functions/householdGroupApi/resource";
+import { recurringExpenseAutoGeneration } from "./functions/recurringExpenseAutoGeneration/resource";
 import { OCR_MODEL_ID, OCR_PROFILE_ID } from "./functions/receiptRecognition/model";
 import { receiptRecognition } from "./functions/receiptRecognition/resource";
 import { storage } from "./storage/resource";
@@ -17,6 +18,7 @@ const backend = defineBackend({
   storage,
   receiptRecognition,
   householdGroupApi,
+  recurringExpenseAutoGeneration,
 });
 
 // Run after Amplify's sandbox aspect, which otherwise enables replacement on GSI changes.
@@ -38,6 +40,8 @@ Aspects.of(backend.stack).add({
 
 const { Category, GroupMember, HouseholdGroup, Transaction } = backend.data.resources.tables;
 const householdGroupLambda = backend.householdGroupApi.resources.lambda;
+const autoGenerationLambda =
+    backend.recurringExpenseAutoGeneration.resources.lambda;
 const receiptRegistration = new Table(backend.createStack("receipt-registration"), "ReceiptRegistration", {
   partitionKey: { name: "id", type: AttributeType.STRING },
   billingMode: BillingMode.PAY_PER_REQUEST,
@@ -237,3 +241,137 @@ householdGroupLambda.addToRolePolicy(new PolicyStatement({
   resources: foundationModels,
   conditions: { StringEquals: { "bedrock:InferenceProfileArn": profileArn } },
 }));
+
+
+// ==================================================
+// 定期支出自動生成専用Lambda
+// ==================================================
+
+// 現在の環境に属する既存DynamoDBテーブルを参照する。
+// テーブル名を直接指定しないことで、
+// Sandboxと本番環境の混在を防止する。
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "HOUSEHOLD_GROUP_TABLE_NAME",
+    HouseholdGroup.tableName,
+);
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "GROUP_MEMBER_TABLE_NAME",
+    GroupMember.tableName,
+);
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "RECURRING_EXPENSE_TABLE_NAME",
+    recurringExpense.tableName,
+);
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "TRANSACTION_TABLE_NAME",
+    Transaction.tableName,
+);
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "CATEGORY_TABLE_NAME",
+    Category.tableName,
+);
+
+// 初期状態では必ず無効とする。
+// handler.ts側の有効化判定は⑦-6で実装する。
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "AUTO_GENERATION_ENABLED",
+    "false",
+);
+
+// 有効化日が承認されるまでは仮の将来日を設定する。
+// この日付は実際の自動生成開始日ではない。
+
+backend.recurringExpenseAutoGeneration.addEnvironment(
+    "AUTO_GENERATION_START_DATE",
+    "9999-12-31",
+);
+
+
+// ==================================================
+// 定期支出自動生成：読み取り専用IAM権限
+// ==================================================
+
+// 登録者のメンバー資格、家計グループの状態、
+// 定期支出ルールおよび発生履歴を確認する。
+
+autoGenerationLambda.addToRolePolicy(
+    new PolicyStatement({
+        actions: [
+            "dynamodb:GetItem",
+        ],
+        resources: [
+            HouseholdGroup.tableArn,
+            GroupMember.tableArn,
+            recurringExpense.tableArn,
+        ],
+    }),
+);
+
+// 有効な定期支出ルールをページ単位で取得する。
+// Scan権限はRecurringExpenseだけに限定する。
+
+autoGenerationLambda.addToRolePolicy(
+    new PolicyStatement({
+        actions: [
+            "dynamodb:Scan",
+        ],
+        resources: [
+            recurringExpense.tableArn,
+        ],
+    }),
+);
+
+
+// ==================================================
+// 定期支出自動生成：トランザクション限定IAM権限
+// ==================================================
+
+// 支出登録直前に、メンバー・グループ・カテゴリ・
+// 定期支出ルールの状態を再確認する。
+
+autoGenerationLambda.addToRolePolicy(
+    new PolicyStatement({
+        actions: [
+            "dynamodb:ConditionCheckItem",
+        ],
+        resources: [
+            HouseholdGroup.tableArn,
+            GroupMember.tableArn,
+            Category.tableArn,
+            recurringExpense.tableArn,
+        ],
+        conditions: {
+            StringEquals: {
+                "dynamodb:EnclosingOperation":
+                    "TransactWriteItems",
+            },
+        },
+    }),
+);
+
+// 発生履歴と支出明細の一括登録のみを許可する。
+// トランザクション外のPutItemは許可しない。
+
+autoGenerationLambda.addToRolePolicy(
+    new PolicyStatement({
+        actions: [
+            "dynamodb:PutItem",
+        ],
+        resources: [
+            recurringExpense.tableArn,
+            Transaction.tableArn,
+        ],
+        conditions: {
+            StringEquals: {
+                "dynamodb:EnclosingOperation":
+                    "TransactWriteItems",
+            },
+        },
+    }),
+);

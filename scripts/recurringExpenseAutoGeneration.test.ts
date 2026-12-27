@@ -10,12 +10,31 @@ import {
 import { dynamo } from
     "../amplify/functions/householdGroupApi/dynamo";
 
-import { handler } from
+import { handler as lambdaHandler } from
     "../amplify/functions/recurringExpenseAutoGeneration/handler";
 
 import { generateRecurringExpense } from
     "../amplify/functions/householdGroupApi/recurringExpenseGeneration";
 
+/**
+* 既存テスト用のLambda実行関数。
+*
+* 自動生成が無効状態の場合はテストを失敗させる。
+* 正常な生成結果のみを既存テストへ返す。
+*/
+async function handler(
+    ...args: Parameters<typeof lambdaHandler>
+) {
+    const result = await lambdaHandler(...args);
+
+    if (!("completedOccurrences" in result)) {
+        assert.fail(
+            "Auto generation unexpectedly disabled.",
+        );
+    }
+
+    return result;
+}
 // ==================================================
 // 1. テスト用データ
 // ==================================================
@@ -92,6 +111,7 @@ function setup(
         TRANSACTION_TABLE_NAME: tables.transaction,
         CATEGORY_TABLE_NAME: tables.category,
         AUTO_GENERATION_START_DATE: "2026-01-01",
+        AUTO_GENERATION_ENABLED: "true",
     };
 
     const previousEnvironment = new Map<
@@ -1314,7 +1334,8 @@ function assertExecutionLogs(
     expectedStatus:
         | "COMPLETED"
         | "PARTIAL_FAILURE"
-        | "FAILED",
+        | "FAILED"
+        | "DISABLED",
 ) {
     const entries = executionLogs(logs);
 
@@ -2132,4 +2153,232 @@ test("76 祝日データ未対応年のルール評価", async t => {
     assert.equal(db.expenses.size, 1);
     assert.ok(db.rows.has(rowKey(groupId, `occurrence:${secondRuleId}:2028-01`)));
     assert.ok(db.logs.some(log => log.status === "PARTIAL_FAILURE" && log.failedRules === 1 && log.permanentFailures === 1 && log.completedOccurrences === 1));
+});
+
+// ==================================================
+// ⑦-6 自動生成有効化フラグ・誤実行防止
+// ==================================================
+
+function assertNoDatabaseAccess(
+    db: ReturnType<typeof setup>,
+): void {
+    assert.equal(db.state.scans, 0);
+    assert.equal(db.state.reads, 0);
+    assert.equal(db.state.writes, 0);
+    assert.equal(db.expenses.size, 0);
+    assert.equal(db.occurrences().length, 0);
+}
+
+test("77 自動生成無効時は正常終了", async t => {
+    const db = setup(t);
+
+    process.env.AUTO_GENERATION_ENABLED = "false";
+
+    const result = await lambdaHandler(event);
+
+    assert.deepEqual(result, {
+        status: "DISABLED",
+    });
+
+    assertNoDatabaseAccess(db);
+
+    const { started, finished } =
+        assertExecutionLogs(db.logs, "DISABLED");
+
+    assertExecutionTiming(started, finished);
+});
+
+test("78 無効時は不正イベントも検証しない", async t => {
+    const db = setup(t);
+
+    process.env.AUTO_GENERATION_ENABLED = "false";
+
+    const result = await lambdaHandler(undefined);
+
+    assert.deepEqual(result, {
+        status: "DISABLED",
+    });
+
+    assertNoDatabaseAccess(db);
+    assertExecutionLogs(db.logs, "DISABLED");
+});
+
+test("79 無効時は他の環境変数を要求しない", async t => {
+    const db = setup(t);
+
+    process.env.AUTO_GENERATION_ENABLED = "false";
+
+    delete process.env.AUTO_GENERATION_START_DATE;
+    delete process.env.HOUSEHOLD_GROUP_TABLE_NAME;
+    delete process.env.GROUP_MEMBER_TABLE_NAME;
+    delete process.env.RECURRING_EXPENSE_TABLE_NAME;
+    delete process.env.TRANSACTION_TABLE_NAME;
+    delete process.env.CATEGORY_TABLE_NAME;
+
+    const result = await lambdaHandler(event);
+
+    assert.deepEqual(result, {
+        status: "DISABLED",
+    });
+
+    assertNoDatabaseAccess(db);
+    assertExecutionLogs(db.logs, "DISABLED");
+});
+
+const invalidEnablementCases: {
+    name: string;
+    value: string | undefined;
+}[] = [
+        { name: "80 有効化フラグ未設定", value: undefined },
+        { name: "81 空文字を拒否", value: "" },
+        { name: "82 大文字TRUEを拒否", value: "TRUE" },
+        { name: "83 大文字FALSEを拒否", value: "FALSE" },
+        { name: "84 数値文字列1を拒否", value: "1" },
+        { name: "85 数値文字列0を拒否", value: "0" },
+        { name: "86 前方空白を拒否", value: " true" },
+        { name: "87 後方空白を拒否", value: "true " },
+        {
+            name: "88 その他の不正値を拒否",
+            value: "PRIVATE_INVALID_ENABLEMENT_VALUE",
+        },
+    ];
+
+for (const scenario of invalidEnablementCases) {
+    test(scenario.name, async t => {
+        const db = setup(t);
+
+        if (scenario.value === undefined) {
+            delete process.env.AUTO_GENERATION_ENABLED;
+        } else {
+            process.env.AUTO_GENERATION_ENABLED =
+                scenario.value;
+        }
+
+        await assert.rejects(
+            lambdaHandler(event),
+            {
+                message:
+                    "Invalid auto generation enabled configuration.",
+            },
+        );
+
+        assertNoDatabaseAccess(db);
+
+        const { started, finished } =
+            assertExecutionLogs(db.logs, "FAILED");
+
+        assert.equal(
+            finished.stage,
+            "ENABLEMENT_CHECK",
+        );
+
+        assert.equal(
+            finished.errorCategory,
+            "PERMANENT_FAILURE",
+        );
+
+        assert.equal(
+            finished.errorCode,
+            "INVALID_AUTO_GENERATION_ENABLED",
+        );
+
+        assert.equal(finished.targetDate, undefined);
+        assert.equal(finished.scheduledTime, undefined);
+
+        assertExecutionTiming(started, finished);
+    });
+}
+
+test("89 不正な有効化フラグをログに出力しない", async t => {
+    const db = setup(t);
+
+    const secret = "PRIVATE_ENABLEMENT_INFORMATION";
+
+    process.env.AUTO_GENERATION_ENABLED = secret;
+
+    await assert.rejects(
+        lambdaHandler(event),
+        (error: unknown) => {
+            assert.ok(error instanceof Error);
+            assert.ok(!error.message.includes(secret));
+            assert.ok(!String(error.stack).includes(secret));
+            return true;
+        },
+    );
+
+    assert.ok(
+        !JSON.stringify(db.logs).includes(secret),
+    );
+
+    assertNoDatabaseAccess(db);
+});
+
+test("90 明示的なtrueでのみ自動生成を許可", async t => {
+    const db = setup(t);
+
+    process.env.AUTO_GENERATION_ENABLED = "true";
+
+    const result = await handler(event);
+
+    assert.equal(result.completedOccurrences, 1);
+    assert.equal(db.expenses.size, 1);
+    assert.equal(db.occurrences().length, 1);
+    assert.equal(db.state.writes, 1);
+
+    assertExecutionLogs(db.logs, "COMPLETED");
+});
+
+test("91 trueでも有効化日前はDBアクセス禁止", async t => {
+    const db = setup(t);
+
+    process.env.AUTO_GENERATION_ENABLED = "true";
+    process.env.AUTO_GENERATION_START_DATE =
+        "9999-12-31";
+
+    const result = await handler(event);
+
+    assert.equal(result.completedOccurrences, 0);
+
+    assertNoDatabaseAccess(db);
+    assertExecutionLogs(db.logs, "COMPLETED");
+});
+
+test("92 無効化後の再実行では追加登録しない", async t => {
+    const db = setup(t);
+
+    await handler(event);
+
+    const before = {
+        scans: db.state.scans,
+        reads: db.state.reads,
+        writes: db.state.writes,
+    };
+
+    const originalExpenses =
+        [...db.expenses.values()].map(item => ({ ...item }));
+
+    const originalOccurrences =
+        db.occurrences().map(item => ({ ...item }));
+
+    process.env.AUTO_GENERATION_ENABLED = "false";
+
+    const result = await lambdaHandler(event);
+
+    assert.deepEqual(result, {
+        status: "DISABLED",
+    });
+
+    assert.equal(db.state.scans, before.scans);
+    assert.equal(db.state.reads, before.reads);
+    assert.equal(db.state.writes, before.writes);
+
+    assert.deepEqual(
+        [...db.expenses.values()],
+        originalExpenses,
+    );
+
+    assert.deepEqual(
+        db.occurrences(),
+        originalOccurrences,
+    );
 });

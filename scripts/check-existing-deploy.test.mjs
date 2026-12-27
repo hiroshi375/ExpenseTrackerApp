@@ -52,11 +52,29 @@ function fixture(data, tables) {
 }
 
 const baseline = fixture(existing);
-function check(data, tables) {
-    return spawnSync(process.execPath, [
-        fileURLToPath(new URL("./check-existing-deploy.mjs", import.meta.url)),
-        fixture(data, tables), "--baseline", baseline,
-    ], { encoding: "utf8" });
+
+const baselineWithRecurring = fixture(existing, {
+    RecurringExpenseBA82813A: recurring,
+});
+
+function check(
+    data,
+    tables,
+    { baselinePath = baseline, allowRecurringAddition = true } = {},
+) {
+    return spawnSync(
+        process.execPath,
+        [
+            fileURLToPath(
+                new URL("./check-existing-deploy.mjs", import.meta.url),
+            ),
+            fixture(data, tables),
+            "--baseline",
+            baselinePath,
+            ...(allowRecurringAddition ? ["--allow-recurring-addition"] : []),
+        ],
+        { encoding: "utf8" },
+    );
 }
 
 test("allows only the expected recurring table", () => {
@@ -87,3 +105,193 @@ for (const [name, mutate] of Object.entries({
         assert.match(result.stderr, /(data|recurringexpense83377E81)\//);
     });
 }
+
+// ==================================================
+// 定期支出自動生成配信：既存テーブル保護
+// ==================================================
+
+function checkStrict(
+    data = existing,
+    tables = {
+        RecurringExpenseBA82813A: recurring,
+    },
+    baselinePath = baselineWithRecurring,
+) {
+    return check(data, tables, {
+        baselinePath,
+        allowRecurringAddition: false,
+    });
+}
+
+test("strict mode allows unchanged existing tables", () => {
+    const result = checkStrict();
+
+    assert.equal(result.status, 0, result.stderr);
+
+    assert.match(
+        result.stdout,
+        /New protected resources: 0\./,
+    );
+
+    assert.doesNotMatch(
+        result.stdout,
+        /Allowed new tables/,
+    );
+});
+
+test("strict mode blocks recurring table addition", () => {
+    const result = checkStrict(
+        existing,
+        { RecurringExpenseBA82813A: recurring },
+        baseline,
+    );
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /RecurringExpenseBA82813A/,
+    );
+});
+
+test("strict mode blocks recurring table removal", () => {
+    const result = checkStrict(existing, {});
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /RecurringExpenseBA82813A/,
+    );
+});
+
+test("strict mode blocks recurring table rename", () => {
+    const result = checkStrict(existing, {
+        RenamedRecurringExpense: recurring,
+    });
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /RecurringExpenseBA82813A/,
+    );
+});
+
+test("strict mode blocks unexpected new table", () => {
+    const result = checkStrict(existing, {
+        RecurringExpenseBA82813A: recurring,
+        UnexpectedTable: recurring,
+    });
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /UnexpectedTable/,
+    );
+});
+
+for (const [name, mutate] of Object.entries({
+    partition: t =>
+        t.Properties.KeySchema[0].AttributeName = "other",
+
+    sort: t =>
+        t.Properties.KeySchema[1].AttributeName = "other",
+
+    index: t =>
+        t.Properties.GlobalSecondaryIndexes = [{}],
+
+    protection: t =>
+        t.Properties.DeletionProtectionEnabled = false,
+
+    deletion: t =>
+        t.DeletionPolicy = "Delete",
+
+    replacement: t =>
+        t.UpdateReplacePolicy = "Delete",
+
+    condition: t =>
+        t.Condition = "Optional",
+})) {
+    test("strict mode blocks existing recurring " + name, () => {
+        const table = structuredClone(recurring);
+
+        mutate(table);
+
+        const result = checkStrict(existing, {
+            RecurringExpenseBA82813A: table,
+        });
+
+        assert.equal(result.status, 1);
+
+        assert.match(
+            result.stderr,
+            /RecurringExpenseBA82813A/,
+        );
+    });
+}
+
+test("strict mode blocks unchanged unsafe native table", () => {
+    const table = structuredClone(recurring);
+
+    table.Properties.DeletionProtectionEnabled = false;
+
+    const tables = {
+        RecurringExpenseBA82813A: table,
+    };
+
+    const unsafeBaseline = fixture(existing, tables);
+
+    const result = checkStrict(
+        existing,
+        tables,
+        unsafeBaseline,
+    );
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /native table protection is unsafe/,
+    );
+});
+
+test("addition permission requires local baseline", () => {
+    const result = spawnSync(process.execPath, [
+        fileURLToPath(
+            new URL(
+                "./check-existing-deploy.mjs",
+                import.meta.url,
+            ),
+        ),
+        baselineWithRecurring,
+        "--allow-recurring-addition",
+    ], { encoding: "utf8" });
+
+    assert.equal(result.status, 1);
+
+    assert.match(
+        result.stderr,
+        /requires --baseline/,
+    );
+});
+
+test("unknown command option is rejected", () => {
+    const result = spawnSync(process.execPath, [
+        fileURLToPath(
+            new URL(
+                "./check-existing-deploy.mjs",
+                import.meta.url,
+            ),
+        ),
+        baselineWithRecurring,
+        "--baseline",
+        baselineWithRecurring,
+        "--unknown-option",
+    ], { encoding: "utf8" });
+
+    assert.equal(result.status, 1);
+
+    assert.match(result.stderr, /Usage:/);
+});
