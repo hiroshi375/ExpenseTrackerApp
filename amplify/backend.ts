@@ -12,6 +12,7 @@ import { recurringExpenseAutoGeneration } from "./functions/recurringExpenseAuto
 import { OCR_MODEL_ID, OCR_PROFILE_ID } from "./functions/receiptRecognition/model";
 import { receiptRecognition } from "./functions/receiptRecognition/resource";
 import { storage } from "./storage/resource";
+import { configureRecurringExpenseScheduler } from "./recurringExpenseScheduler";
 const backend = defineBackend({
   auth,
   data,
@@ -374,4 +375,13 @@ autoGenerationLambda.addToRolePolicy(
             },
         },
     }),
+);
+
+// ==================================================
+// 定期支出自動生成：Scheduler・再試行・異常監視
+// ==================================================
+
+configureRecurringExpenseScheduler(
+    Stack.of(autoGenerationLambda),
+    autoGenerationLambda,
 );
